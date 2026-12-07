@@ -1,6 +1,6 @@
 {
-  "summary": "Implementation plan for adding the Obsidian Music workspace tab to Tempo, supporting native Markdown creation, editing, cross-linking, and Calendar/Task listening scheduling.",
-  "updatedAt": "2026-12-07T17:07:06.196570786Z",
+  "summary": "Implementation plan for adding 0-10 album ratings, starred favourite songs, and a sortable Rankings view inside Tempo's Music workspace.",
+  "updatedAt": "2026-12-07T17:26:49.777349671Z",
   "requestFeedback": true,
   "userFacing": true
 }

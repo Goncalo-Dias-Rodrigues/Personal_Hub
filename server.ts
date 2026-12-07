@@ -1383,6 +1383,7 @@ export async function startServer(options: ServerOptions = {}): Promise<{
           typeof req.body?.originalTitle === 'string' ? req.body.originalTitle : undefined,
         artistName: String(req.body?.artistName ?? ''),
         date: String(req.body?.date ?? ''),
+        rating: req.body?.rating,
         likedSongs: Array.isArray(req.body?.likedSongs) ? req.body.likedSongs : [],
       });
       res.status(201).json(library);

@@ -14,9 +14,25 @@ export const DEFAULT_MUSIC_VAULT_PATH =
 
 const INVALID_FILENAME_CHARS_RE = /[<>:"/\\|?*\x00-\x1F]/g;
 const DD_MM_YYYY_RE = /^(\d{2})\/(\d{2})\/(\d{4})$/;
+const RATING_LINE_RE = /^rating\s*:\s*([0-9]+(?:[.,][0-9]+)?)(?:\s*\/\s*10)?\s*$/i;
 const WIKILINK_BULLET_RE = /^\s*-\s*\[\[(.+?)\]\]\s*$/;
 const PLAIN_BULLET_RE = /^\s*-\s+(.*)$/;
 const STANDALONE_WIKILINK_RE = /^\s*\[\[(.+?)\]\]\s*$/;
+
+export function normalizeAlbumRating(raw: unknown): number | undefined {
+  if (raw === undefined || raw === null || raw === '') return undefined;
+  const num =
+    typeof raw === 'string' ? Number(raw.trim().replace(',', '.')) : Number(raw);
+  if (!Number.isFinite(num) || num < 0 || num > 10) {
+    throw new Error('Album rating must be between 0 and 10');
+  }
+  return Math.round(num * 100) / 100;
+}
+
+function formatRatingNumber(val: number): string {
+  const rounded = Math.round(val * 100) / 100;
+  return Number.isInteger(rounded) ? String(rounded) : String(rounded);
+}
 
 let musicWriteQueue: Promise<void> = Promise.resolve();
 
@@ -219,6 +235,7 @@ function parseArtistNote(content: string | null): string[] {
 function parseAlbumNote(content: string | null): {
   date: string;
   artistName: string;
+  rating?: number;
   likedSongs: MusicLikedSong[];
 } {
   if (!content) {
@@ -227,6 +244,7 @@ function parseAlbumNote(content: string | null): {
   const lines = splitLines(content);
   let date = '';
   let artistName = '';
+  let rating: number | undefined;
   const likedSongs: MusicLikedSong[] = [];
   let inLikedSongs = false;
 
@@ -244,55 +262,78 @@ function parseAlbumNote(content: string | null): {
           continue;
         }
       }
+      if (rating === undefined) {
+        const ratingMatch = RATING_LINE_RE.exec(trimmed);
+        if (ratingMatch) {
+          const parsedVal = Number(ratingMatch[1].replace(',', '.'));
+          if (Number.isFinite(parsedVal) && parsedVal >= 0 && parsedVal <= 10) {
+            rating = Math.round(parsedVal * 100) / 100;
+          }
+          continue;
+        }
+      }
       if (/^liked\s+songs\s*:/i.test(trimmed)) {
         inLikedSongs = true;
         continue;
       }
     } else {
-      const wikiMatch = WIKILINK_BULLET_RE.exec(rawLine);
-      if (wikiMatch) {
-        const title = wikiMatch[1].trim();
-        if (title) {
-          likedSongs.push({ title, wikilink: true });
-        }
-        continue;
-      }
       const plainMatch = PLAIN_BULLET_RE.exec(rawLine);
       if (plainMatch) {
-        const rest = plainMatch[1].trim();
-        if (rest) {
-          likedSongs.push({ title: rest, wikilink: false });
+        let rest = plainMatch[1].trim();
+        if (!rest) continue;
+
+        let starred = false;
+        if (/^(?:★|⭐)\s*/u.test(rest)) {
+          starred = true;
+          rest = rest.replace(/^(?:★|⭐)\s*/u, '').trim();
+        }
+
+        const wikiInner = /^\[\[(.+?)\]\]$/.exec(rest);
+        if (wikiInner) {
+          const title = wikiInner[1].trim();
+          if (title) {
+            likedSongs.push({ title, wikilink: true, starred });
+          }
+        } else if (rest) {
+          likedSongs.push({ title: rest, wikilink: false, starred });
         }
       }
     }
   }
 
-  return { date, artistName, likedSongs };
+  return {
+    date,
+    artistName,
+    ...(rating !== undefined ? { rating } : {}),
+    likedSongs,
+  };
 }
 
 export function formatAlbumMarkdown(input: {
   date: string;
   artistName: string;
+  rating?: number;
   likedSongs: MusicLikedSong[];
   lineEnding?: '\r\n' | '\n';
 }): string {
   const eol = input.lineEnding ?? '\n';
-  const lines: string[] = [
-    input.date,
-    `[[${input.artistName}]]`,
-    '',
-    'Liked Songs:',
-  ];
+  const lines: string[] = [input.date, `[[${input.artistName}]]`];
+  if (input.rating !== undefined && Number.isFinite(input.rating)) {
+    lines.push(`Rating: ${formatRatingNumber(input.rating)}/10`);
+  }
+  lines.push('', 'Liked Songs:');
 
   if (input.likedSongs.length === 0) {
     lines.push('- ');
   } else {
+    const startLen = lines.length;
     for (const song of input.likedSongs) {
       const clean = sanitizeObsidianName(song.title, 180);
       if (!clean) continue;
-      lines.push(song.wikilink ? `- [[${clean}]]` : `- ${clean}`);
+      const prefix = song.starred ? '- ★ ' : '- ';
+      lines.push(song.wikilink ? `${prefix}[[${clean}]]` : `${prefix}${clean}`);
     }
-    if (lines.length === 4) {
+    if (lines.length === startLen) {
       lines.push('- ');
     }
   }
@@ -600,6 +641,7 @@ export async function readMusicLibrary(vaultPathRaw: string): Promise<MusicLibra
         fileName,
         date: parsed.date,
         artistName: parsed.artistName,
+        ...(parsed.rating !== undefined ? { rating: parsed.rating } : {}),
         likedSongs: parsed.likedSongs,
         inIndex: meta.inIndex,
         hasFile: rawContent !== null,
@@ -679,6 +721,7 @@ export interface SaveAlbumInput {
   originalTitle?: string;
   artistName: string;
   date: string;
+  rating?: number | string | null;
   likedSongs: MusicLikedSong[];
 }
 
@@ -711,6 +754,8 @@ export async function saveAlbumToVault(
       ? input.date.trim()
       : formatTodayDisplayDate();
 
+    const rating = normalizeAlbumRating(input.rating);
+
     const likedSongs: MusicLikedSong[] = [];
     for (const rawSong of (input.likedSongs ?? []).slice(0, 200)) {
       if (!rawSong || typeof rawSong !== 'object') continue;
@@ -719,6 +764,7 @@ export async function saveAlbumToVault(
       likedSongs.push({
         title: songTitle,
         wikilink: Boolean(rawSong.wikilink),
+        starred: Boolean(rawSong.starred),
       });
     }
 
@@ -742,6 +788,7 @@ export async function saveAlbumToVault(
     const albumMarkdown = formatAlbumMarkdown({
       date,
       artistName,
+      rating,
       likedSongs,
       lineEnding: detectLineEnding(existingAlbumRaw),
     });

@@ -103,6 +103,7 @@ export type MusicArtistStatus = 'ouvi' | 'para-ouvir' | 'unlisted';
 export interface MusicLikedSong {
   title: string;
   wikilink: boolean;
+  starred?: boolean;
 }
 
 export interface MusicAlbum {
@@ -111,6 +112,7 @@ export interface MusicAlbum {
   fileName: string;
   date: string; // DD/MM/YYYY
   artistName: string;
+  rating?: number; // 0..10
   likedSongs: MusicLikedSong[];
   inIndex: boolean;
   hasFile: boolean;
