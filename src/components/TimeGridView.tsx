@@ -1,8 +1,8 @@
-import { Plus, Repeat } from 'lucide-react';
+import { Check, Plus, Repeat } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { useCalendar } from '../context/CalendarContext';
-import type { ExpandedCalendarEvent } from '../types/calendar';
+import type { ExpandedCalendarEvent, TaskItem } from '../types/calendar';
 import { CATEGORY_COLORS } from '../utils/categoryColors';
 import {
   formatDuration,
@@ -31,6 +31,7 @@ interface TimeGridViewProps {
     isAllDay?: boolean;
   }) => void;
   onSelectEvent: (eventId: string, occurrenceDate: string) => void;
+  onSelectTask: (task: TaskItem) => void;
 }
 
 type DragOperation =
@@ -74,14 +75,18 @@ export function TimeGridView({
   mode,
   onCreateRange,
   onSelectEvent,
+  onSelectTask,
 }: TimeGridViewProps) {
   const {
     events,
+    tasks,
     categories,
     anchorDate,
     searchQuery,
     use24h,
+    showDueTasksOnCalendar,
     updateEvent,
+    updateTask,
     setAnchorDate,
   } = useCalendar();
 
@@ -106,7 +111,6 @@ export function TimeGridView({
     return () => window.clearInterval(id);
   }, []);
 
-  // Scroll to 07:30 on mount
   useEffect(() => {
     if (scrollContainerRef.current) {
       scrollContainerRef.current.scrollTop = 7.5 * HOUR_HEIGHT;
@@ -123,6 +127,11 @@ export function TimeGridView({
   const categoryMap = useMemo(
     () => new Map(categories.map((c) => [c.id, c])),
     [categories]
+  );
+
+  const taskMap = useMemo(
+    () => new Map(tasks.map((t) => [t.id, t])),
+    [tasks]
   );
 
   const visibleCategoryIds = useMemo(
@@ -144,6 +153,28 @@ export function TimeGridView({
     });
   }, [events, rangeStart, rangeEnd, visibleCategoryIds, searchQuery]);
 
+  const dueTasksByDay = useMemo(() => {
+    const map = new Map<string, TaskItem[]>();
+    if (!showDueTasksOnCalendar) return map;
+    const q = searchQuery.trim().toLowerCase();
+    for (const t of tasks) {
+      if (!t.dueDate || t.dueDate < rangeStart || t.dueDate > rangeEnd) continue;
+      if (!visibleCategoryIds.has(t.categoryId)) continue;
+      if (q && !t.title.toLowerCase().includes(q)) continue;
+      const list = map.get(t.dueDate) ?? [];
+      list.push(t);
+      map.set(t.dueDate, list);
+    }
+    return map;
+  }, [
+    tasks,
+    showDueTasksOnCalendar,
+    rangeStart,
+    rangeEnd,
+    visibleCategoryIds,
+    searchQuery,
+  ]);
+
   const eventsByDay = useMemo(() => {
     const map = new Map<
       string,
@@ -164,14 +195,14 @@ export function TimeGridView({
     return map;
   }, [filteredEvents, visibleDays]);
 
-  const hasAnyAllDay = useMemo(() => {
+  const hasAllDayOrDueStrip = useMemo(() => {
     for (const day of visibleDays) {
       if ((eventsByDay.get(day)?.allDay.length ?? 0) > 0) return true;
+      if ((dueTasksByDay.get(day)?.length ?? 0) > 0) return true;
     }
     return false;
-  }, [eventsByDay, visibleDays]);
+  }, [eventsByDay, dueTasksByDay, visibleDays]);
 
-  // Global pointer move & up handlers during active drag
   useEffect(() => {
     if (!dragOp) return;
 
@@ -433,12 +464,12 @@ export function TimeGridView({
           </div>
         </div>
 
-        {/* All-Day Event Strip */}
-        {hasAnyAllDay && (
+        {/* All-Day Events & Due Tasks Strip */}
+        {hasAllDayOrDueStrip && (
           <div className="flex border-t border-white/[0.06] bg-[#0D1320]">
             <div className="w-16 shrink-0 border-r border-white/[0.06] flex items-center justify-end pr-2.5 py-1.5">
               <span className="font-mono-tabular text-[10px] text-slate-500">
-                ALL DAY
+                DAY / DUE
               </span>
             </div>
             <div
@@ -449,6 +480,7 @@ export function TimeGridView({
             >
               {visibleDays.map((day) => {
                 const allDayEvents = eventsByDay.get(day)?.allDay ?? [];
+                const dueTasks = dueTasksByDay.get(day) ?? [];
                 return (
                   <div
                     key={day}
@@ -483,6 +515,48 @@ export function TimeGridView({
                         </button>
                       );
                     })}
+
+                    {dueTasks.map((task) => {
+                      const cat = categoryMap.get(task.categoryId);
+                      const style =
+                        CATEGORY_COLORS[cat?.colorKey ?? 'cobalt'] ??
+                        CATEGORY_COLORS.cobalt;
+                      return (
+                        <div
+                          key={task.id}
+                          className="w-full px-2 py-1 rounded text-xs border border-white/[0.09] bg-[#131B2C] hover:border-white/[0.2] flex items-center gap-1.5"
+                        >
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateTask(task.id, { completed: !task.completed })
+                            }
+                            aria-label={`Toggle ${task.title}`}
+                            className={`w-3.5 h-3.5 rounded-[3px] border flex items-center justify-center shrink-0 ${
+                              task.completed
+                                ? 'bg-emerald-500 border-emerald-500 text-slate-950'
+                                : 'border-slate-500 hover:border-blue-400'
+                            }`}
+                          >
+                            {task.completed && <Check size={10} strokeWidth={2.8} />}
+                          </button>
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${style.swatchClass}`}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => onSelectTask(task)}
+                            className={`truncate text-left flex-1 ${
+                              task.completed
+                                ? 'line-through text-slate-500'
+                                : 'text-slate-200 hover:text-blue-300'
+                            }`}
+                          >
+                            Due: {task.title}
+                          </button>
+                        </div>
+                      );
+                    })}
                   </div>
                 );
               })}
@@ -491,7 +565,7 @@ export function TimeGridView({
         )}
       </div>
 
-      {/* Empty-state hint banner when no events in range */}
+      {/* Empty-state hint banner */}
       {filteredEvents.length === 0 && (
         <div className="shrink-0 px-4 py-2 bg-[#0F1624] border-b border-white/[0.06] flex items-center justify-between gap-4 text-xs">
           <span className="text-slate-400">
@@ -521,7 +595,6 @@ export function TimeGridView({
         className="flex-1 overflow-y-auto overflow-x-hidden relative"
       >
         <div className="flex relative" style={{ height: `${GRID_HEIGHT}px` }}>
-          {/* Hour Ruler Gutter */}
           <div className="w-16 shrink-0 border-r border-white/[0.06] bg-[#090D16] relative">
             {HOURS.map((hour) => (
               <div
@@ -538,7 +611,6 @@ export function TimeGridView({
             ))}
           </div>
 
-          {/* Day Columns */}
           <div
             ref={columnsContainerRef}
             className="flex-1 grid relative"
@@ -546,7 +618,6 @@ export function TimeGridView({
               gridTemplateColumns: `repeat(${visibleDays.length}, minmax(0, 1fr))`,
             }}
           >
-            {/* Horizontal Hour & Half-Hour Lines */}
             <div className="absolute inset-0 pointer-events-none">
               {HOURS.map((hour) => (
                 <div
@@ -563,7 +634,6 @@ export function TimeGridView({
               const positioned = eventsByDay.get(day)?.positioned ?? [];
               const isToday = day === todayKey;
 
-              // Check if drag-to-create ghost applies to this day
               const createGhost =
                 dragOp?.kind === 'create' && dragOp.dateKey === day
                   ? {
@@ -579,7 +649,6 @@ export function TimeGridView({
                     }
                   : null;
 
-              // Check if move ghost lands in this day column
               const moveGhost =
                 dragOp?.kind === 'move' &&
                 dragOp.moved &&
@@ -599,7 +668,6 @@ export function TimeGridView({
                     isToday ? 'bg-blue-500/[0.02]' : ''
                   }`}
                 >
-                  {/* Live Current-Time Hairline */}
                   {isToday && (
                     <div
                       style={{ top: `${(nowMinutes / 1440) * 100}%` }}
@@ -610,7 +678,6 @@ export function TimeGridView({
                     </div>
                   )}
 
-                  {/* Click-and-drag Selection Ghost */}
                   {createGhost && (
                     <div
                       style={{
@@ -630,7 +697,6 @@ export function TimeGridView({
                     </div>
                   )}
 
-                  {/* Move Target Ghost */}
                   {moveGhost && (
                     <div
                       style={{
@@ -649,7 +715,6 @@ export function TimeGridView({
                     </div>
                   )}
 
-                  {/* Positioned Timed Events */}
                   {positioned.map(({ event, columnIndex, totalColumns }) => {
                     const isBeingMoved =
                       dragOp?.kind === 'move' &&
@@ -675,6 +740,9 @@ export function TimeGridView({
                       CATEGORY_COLORS[cat?.colorKey ?? 'cobalt'] ??
                       CATEGORY_COLORS.cobalt;
 
+                    const linkedTask = event.linkedTaskId
+                      ? taskMap.get(event.linkedTaskId)
+                      : undefined;
                     const isCompact = durationMins <= 40;
 
                     return (
@@ -710,11 +778,36 @@ export function TimeGridView({
                       >
                         <div className="flex items-start justify-between gap-1">
                           <div className="flex items-center gap-1.5 min-w-0">
+                            {linkedTask ? (
+                              <button
+                                type="button"
+                                onPointerDown={(e) => e.stopPropagation()}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  updateTask(linkedTask.id, {
+                                    completed: !linkedTask.completed,
+                                  });
+                                }}
+                                aria-label="Toggle linked task completion"
+                                className={`w-3.5 h-3.5 rounded-[3px] border flex items-center justify-center shrink-0 ${
+                                  linkedTask.completed
+                                    ? 'bg-emerald-500 border-emerald-500 text-slate-950'
+                                    : 'border-white/50 hover:border-white'
+                                }`}
+                              >
+                                {linkedTask.completed && (
+                                  <Check size={9} strokeWidth={3} />
+                                )}
+                              </button>
+                            ) : (
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full shrink-0 ${style.swatchClass}`}
+                              />
+                            )}
                             <span
-                              className={`w-1.5 h-1.5 rounded-full shrink-0 ${style.swatchClass}`}
-                            />
-                            <span
-                              className={`text-xs font-medium truncate ${style.titleClass}`}
+                              className={`text-xs font-medium truncate ${
+                                style.titleClass
+                              } ${linkedTask?.completed ? 'line-through opacity-60' : ''}`}
                             >
                               {event.title}
                             </span>
@@ -744,7 +837,6 @@ export function TimeGridView({
                           </p>
                         )}
 
-                        {/* Bottom Resize Handle */}
                         <div
                           onPointerDown={(e) => {
                             if (e.button !== 0) return;
@@ -773,7 +865,6 @@ export function TimeGridView({
         </div>
       </div>
 
-      {/* Recurring Drag/Resize Confirmation Modal */}
       {pendingRecurring && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"

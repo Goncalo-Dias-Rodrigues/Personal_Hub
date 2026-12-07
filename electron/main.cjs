@@ -1,6 +1,5 @@
-const { app, BrowserWindow, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
 const path = require('node:path');
-const { pathToFileURL } = require('node:url');
 
 let mainWindow = null;
 let serverHandle = null;
@@ -18,7 +17,6 @@ function getIconPath() {
 }
 
 async function createDesktopWindow() {
-  const isDev = process.env.TEMPO_ELECTRON_DEV === '1';
   process.env.TEMPO_DESKTOP = '1';
   process.env.TEMPO_EMBEDDED = '1';
 
@@ -26,36 +24,19 @@ async function createDesktopWindow() {
     ? path.join(app.getPath('userData'), 'tempo-data')
     : path.resolve(process.cwd(), 'data');
 
-  let targetUrl = 'http://127.0.0.1:3000';
+  const distDir = path.resolve(__dirname, '..', 'dist');
+  const serverEntry = path.join(distDir, 'server.cjs');
+  const serverMod = require(serverEntry);
 
-  if (isDev) {
-    // In dev mode, connect to the running Vite/Express server on port 3000 or start it
-    try {
-      const res = await fetch('http://127.0.0.1:3000/api/health');
-      if (!res.ok) throw new Error('Not ready');
-    } catch {
-      const serverMod = await import(
-        pathToFileURL(path.resolve(__dirname, '..', 'dist', 'server.mjs')).href
-      );
-      serverHandle = await serverMod.startServer({
-        port: 0,
-        host: '127.0.0.1',
-        dataDir: defaultDataDir,
-        forceStatic: true,
-      });
-      targetUrl = `http://127.0.0.1:${serverHandle.port}`;
-    }
-  } else {
-    const serverEntry = path.resolve(__dirname, '..', 'dist', 'server.mjs');
-    const serverMod = await import(pathToFileURL(serverEntry).href);
-    serverHandle = await serverMod.startServer({
-      port: 0,
-      host: '127.0.0.1',
-      dataDir: defaultDataDir,
-      forceStatic: true,
-    });
-    targetUrl = `http://127.0.0.1:${serverHandle.port}`;
-  }
+  serverHandle = await serverMod.startServer({
+    port: 0,
+    host: '127.0.0.1',
+    dataDir: defaultDataDir,
+    distDir,
+    forceStatic: true,
+  });
+
+  const targetUrl = `http://127.0.0.1:${serverHandle.port}`;
 
   mainWindow = new BrowserWindow({
     width: 1380,
@@ -72,7 +53,6 @@ async function createDesktopWindow() {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true,
     },
   });
 
@@ -82,6 +62,16 @@ async function createDesktopWindow() {
     }
     return { action: 'deny' };
   });
+
+  mainWindow.webContents.on(
+    'did-fail-load',
+    (_event, errorCode, errorDescription, validatedURL) => {
+      dialog.showErrorBox(
+        'Tempo Failed to Load',
+        `Could not load ${validatedURL}\n\nError (${errorCode}): ${errorDescription}`
+      );
+    }
+  );
 
   mainWindow.on('maximize', () => {
     mainWindow?.webContents.send('window:maximized-change', true);
@@ -96,6 +86,9 @@ async function createDesktopWindow() {
   });
 
   await mainWindow.loadURL(targetUrl);
+  if (mainWindow && !mainWindow.isVisible()) {
+    mainWindow.show();
+  }
 }
 
 ipcMain.handle('window:minimize', () => {
@@ -129,7 +122,10 @@ app.on('second-instance', () => {
 
 app.whenReady().then(() => {
   createDesktopWindow().catch((err) => {
-    console.error('Failed to initialize Tempo window:', err);
+    dialog.showErrorBox(
+      'Tempo Startup Error',
+      err instanceof Error ? err.stack || err.message : String(err)
+    );
     app.quit();
   });
 });

@@ -1,15 +1,23 @@
-import type { CalendarCategory, CalendarEvent } from '../types/calendar';
+import type {
+  CalendarCategory,
+  CalendarEvent,
+  KanbanColumn,
+  Sprint,
+  TaskItem,
+} from '../types/calendar';
 import { pad2, parseDateKey } from './dateUtils';
 
-export function downloadJsonBackup(
-  events: CalendarEvent[],
-  categories: CalendarCategory[]
-): void {
+export function downloadJsonBackup(payloadData: {
+  events: CalendarEvent[];
+  categories: CalendarCategory[];
+  tasks: TaskItem[];
+  kanbanColumns: KanbanColumn[];
+  sprints: Sprint[];
+}): void {
   const payload = {
-    version: 1,
+    version: 2,
     exportedAt: new Date().toISOString(),
-    categories,
-    events,
+    ...payloadData,
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], {
     type: 'application/json',
@@ -18,7 +26,7 @@ export function downloadJsonBackup(
   const link = document.createElement('a');
   const today = new Date();
   link.href = url;
-  link.download = `tempo-calendar-${today.getFullYear()}-${pad2(today.getMonth() + 1)}-${pad2(today.getDate())}.json`;
+  link.download = `tempo-hub-${today.getFullYear()}-${pad2(today.getMonth() + 1)}-${pad2(today.getDate())}.json`;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);

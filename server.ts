@@ -5,15 +5,29 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import type {
   CalendarCategory,
   CalendarEvent,
   CalendarStore,
   CategoryColorKey,
+  KanbanColumn,
   RecurrenceFrequency,
   RecurrenceRule,
+  Sprint,
+  SprintStatus,
+  SubtaskItem,
+  TaskItem,
+  TaskPriority,
 } from './src/types/calendar.ts';
+import {
+  DEFAULT_MUSIC_VAULT_PATH,
+  initializeMusicVaultStructure,
+  readMusicLibrary,
+  sanitizeVaultPath,
+  saveAlbumToVault,
+  saveArtistToVault,
+} from './musicVault.ts';
 
 dotenv.config();
 
@@ -33,6 +47,19 @@ const VALID_FREQUENCIES: ReadonlySet<RecurrenceFrequency> = new Set([
   'weekly',
 ]);
 
+const VALID_PRIORITIES: ReadonlySet<TaskPriority> = new Set([
+  'low',
+  'medium',
+  'high',
+  'urgent',
+]);
+
+const VALID_SPRINT_STATUSES: ReadonlySet<SprintStatus> = new Set([
+  'planned',
+  'active',
+  'completed',
+]);
+
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 const DEFAULT_CATEGORIES: CalendarCategory[] = [
@@ -41,6 +68,13 @@ const DEFAULT_CATEGORIES: CalendarCategory[] = [
   { id: 'cat-personal', name: 'Personal', colorKey: 'emerald', visible: true },
   { id: 'cat-health', name: 'Health & Exercise', colorKey: 'amber', visible: true },
   { id: 'cat-errands', name: 'Errands & Admin', colorKey: 'cyan', visible: true },
+];
+
+const DEFAULT_KANBAN_COLUMNS: KanbanColumn[] = [
+  { id: 'col-backlog', name: 'Backlog', colorKey: 'cobalt', order: 0, isDoneColumn: false },
+  { id: 'col-todo', name: 'To Do', colorKey: 'cyan', order: 1, isDoneColumn: false },
+  { id: 'col-progress', name: 'In Progress', colorKey: 'amber', order: 2, isDoneColumn: false },
+  { id: 'col-done', name: 'Done', colorKey: 'emerald', order: 3, isDoneColumn: true },
 ];
 
 function isValidDateString(value: unknown): value is string {
@@ -121,6 +155,7 @@ function sanitizeRecurrence(raw: unknown): RecurrenceRule {
 function validateEventPayload(
   raw: unknown,
   categories: CalendarCategory[],
+  tasks: TaskItem[],
   existing?: CalendarEvent
 ): CalendarEvent | { error: string } {
   if (!raw || typeof raw !== 'object') {
@@ -193,6 +228,16 @@ function validateEventPayload(
       ? sanitizeRecurrence(body.recurrence)
       : existing?.recurrence ?? { frequency: 'none', interval: 1, excludedDates: [] };
 
+  let linkedTaskId = existing?.linkedTaskId;
+  if (body.linkedTaskId !== undefined) {
+    if (body.linkedTaskId === null || body.linkedTaskId === '') {
+      linkedTaskId = undefined;
+    } else if (typeof body.linkedTaskId === 'string') {
+      const candidate = sanitizeText(body.linkedTaskId, 80);
+      linkedTaskId = tasks.some((t) => t.id === candidate) ? candidate : undefined;
+    }
+  }
+
   const now = new Date().toISOString();
   return {
     id: existing?.id ?? `evt-${crypto.randomUUID()}`,
@@ -205,8 +250,191 @@ function validateEventPayload(
     isAllDay,
     categoryId,
     recurrence,
+    ...(linkedTaskId ? { linkedTaskId } : {}),
     ...(existing?.seriesMasterId ? { seriesMasterId: existing.seriesMasterId } : {}),
     ...(existing?.originalDate ? { originalDate: existing.originalDate } : {}),
+    createdAt: existing?.createdAt ?? now,
+    updatedAt: now,
+  };
+}
+
+function sanitizeSubtasks(raw: unknown): SubtaskItem[] {
+  if (!Array.isArray(raw)) return [];
+  const items: SubtaskItem[] = [];
+  for (const entry of raw.slice(0, 50)) {
+    if (!entry || typeof entry !== 'object') continue;
+    const obj = entry as Record<string, unknown>;
+    const title = sanitizeText(obj.title, 160);
+    if (!title) continue;
+    const id = sanitizeText(obj.id, 80) || `sub-${crypto.randomUUID()}`;
+    items.push({
+      id,
+      title,
+      completed: Boolean(obj.completed),
+    });
+  }
+  return items;
+}
+
+function sanitizeLabels(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of raw.slice(0, 12)) {
+    const clean = sanitizeText(item, 32);
+    if (clean && !seen.has(clean.toLowerCase())) {
+      seen.add(clean.toLowerCase());
+      out.push(clean);
+    }
+  }
+  return out;
+}
+
+function validateTaskPayload(
+  raw: unknown,
+  categories: CalendarCategory[],
+  columns: KanbanColumn[],
+  sprints: Sprint[],
+  existing?: TaskItem
+): TaskItem | { error: string } {
+  if (!raw || typeof raw !== 'object') {
+    return { error: 'Invalid task payload' };
+  }
+  const body = raw as Record<string, unknown>;
+  const title = sanitizeText(
+    body.title !== undefined ? body.title : existing?.title,
+    180
+  );
+  if (!title) {
+    return { error: 'Task title is required' };
+  }
+
+  const description = sanitizeText(
+    body.description !== undefined ? body.description : existing?.description,
+    3000
+  );
+
+  const sortedCols = [...columns].sort((a, b) => a.order - b.order);
+  const doneCol = sortedCols.find((c) => c.isDoneColumn) ?? sortedCols[sortedCols.length - 1];
+  const openCol =
+    sortedCols.find((c) => !c.isDoneColumn && c.id === 'col-todo') ??
+    sortedCols.find((c) => !c.isDoneColumn) ??
+    sortedCols[0];
+
+  let columnId =
+    typeof body.columnId === 'string' && columns.some((c) => c.id === body.columnId)
+      ? body.columnId
+      : existing?.columnId ?? (openCol?.id ?? 'col-todo');
+
+  let completed =
+    typeof body.completed === 'boolean' ? body.completed : existing?.completed ?? false;
+
+  // Keep completed boolean and Done column synchronized
+  if (body.completed !== undefined && body.columnId === undefined) {
+    if (completed && doneCol) {
+      columnId = doneCol.id;
+    } else if (!completed) {
+      const currCol = columns.find((c) => c.id === columnId);
+      if (currCol?.isDoneColumn && openCol) {
+        columnId = openCol.id;
+      }
+    }
+  } else if (body.columnId !== undefined && body.completed === undefined) {
+    const targetCol = columns.find((c) => c.id === columnId);
+    if (targetCol) {
+      completed = targetCol.isDoneColumn;
+    }
+  }
+
+  const priority =
+    typeof body.priority === 'string' && VALID_PRIORITIES.has(body.priority as TaskPriority)
+      ? (body.priority as TaskPriority)
+      : existing?.priority ?? 'medium';
+
+  let dueDate = existing?.dueDate;
+  if (body.dueDate !== undefined) {
+    if (body.dueDate === null || body.dueDate === '') {
+      dueDate = undefined;
+    } else if (isValidDateString(body.dueDate)) {
+      dueDate = body.dueDate;
+    } else {
+      return { error: 'Invalid due date (YYYY-MM-DD)' };
+    }
+  }
+
+  let estimatedMinutes = existing?.estimatedMinutes;
+  if (body.estimatedMinutes !== undefined) {
+    if (body.estimatedMinutes === null || body.estimatedMinutes === '') {
+      estimatedMinutes = undefined;
+    } else {
+      const est = Number(body.estimatedMinutes);
+      if (!Number.isInteger(est) || est < 5 || est > 1440) {
+        return { error: 'Estimate must be between 5 and 1440 minutes' };
+      }
+      estimatedMinutes = est;
+    }
+  }
+
+  let storyPoints = existing?.storyPoints;
+  if (body.storyPoints !== undefined) {
+    if (body.storyPoints === null || body.storyPoints === '') {
+      storyPoints = undefined;
+    } else {
+      const pts = Number(body.storyPoints);
+      if (!Number.isInteger(pts) || pts < 0 || pts > 100) {
+        return { error: 'Story points must be an integer between 0 and 100' };
+      }
+      storyPoints = pts;
+    }
+  }
+
+  const fallbackCatId = categories[0]?.id ?? 'cat-focus';
+  const reqCatId =
+    typeof body.categoryId === 'string'
+      ? body.categoryId
+      : existing?.categoryId ?? fallbackCatId;
+  const categoryId = categories.some((c) => c.id === reqCatId)
+    ? reqCatId
+    : fallbackCatId;
+
+  const labels =
+    body.labels !== undefined ? sanitizeLabels(body.labels) : existing?.labels ?? [];
+
+  let sprintId = existing?.sprintId;
+  if (body.sprintId !== undefined) {
+    if (body.sprintId === null || body.sprintId === '') {
+      sprintId = undefined;
+    } else if (typeof body.sprintId === 'string') {
+      sprintId = sprints.some((s) => s.id === body.sprintId) ? body.sprintId : undefined;
+    }
+  }
+
+  const subtasks =
+    body.subtasks !== undefined
+      ? sanitizeSubtasks(body.subtasks)
+      : existing?.subtasks ?? [];
+
+  const order =
+    typeof body.order === 'number' && Number.isFinite(body.order)
+      ? Math.max(0, Math.round(body.order))
+      : existing?.order ?? 0;
+
+  const now = new Date().toISOString();
+  return {
+    id: existing?.id ?? `tsk-${crypto.randomUUID()}`,
+    title,
+    description,
+    completed,
+    columnId,
+    order,
+    priority,
+    ...(dueDate ? { dueDate } : {}),
+    ...(estimatedMinutes !== undefined ? { estimatedMinutes } : {}),
+    ...(storyPoints !== undefined ? { storyPoints } : {}),
+    categoryId,
+    labels,
+    ...(sprintId ? { sprintId } : {}),
+    subtasks,
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
   };
@@ -242,19 +470,52 @@ class LocalCalendarStore {
       const categories =
         Array.isArray(parsed.categories) && parsed.categories.length > 0
           ? parsed.categories
-          : DEFAULT_CATEGORIES;
+          : DEFAULT_CATEGORIES.map((c) => ({ ...c }));
       const events = Array.isArray(parsed.events) ? parsed.events : [];
-      return {
-        version: 1,
+      const kanbanColumns =
+        Array.isArray(parsed.kanbanColumns) && parsed.kanbanColumns.length > 0
+          ? parsed.kanbanColumns
+          : DEFAULT_KANBAN_COLUMNS.map((c) => ({ ...c }));
+      const tasks = Array.isArray(parsed.tasks) ? parsed.tasks : [];
+      const sprints = Array.isArray(parsed.sprints) ? parsed.sprints : [];
+
+      const migrated: CalendarStore = {
+        version: 2,
         categories,
         events,
-        updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
+        tasks,
+        kanbanColumns,
+        sprints,
+        musicVaultPath:
+          typeof parsed.musicVaultPath === 'string' && parsed.musicVaultPath.trim()
+            ? parsed.musicVaultPath.trim()
+            : DEFAULT_MUSIC_VAULT_PATH,
+        updatedAt:
+          typeof parsed.updatedAt === 'string'
+            ? parsed.updatedAt
+            : new Date().toISOString(),
       };
+
+      if (
+        parsed.version !== 2 ||
+        !Array.isArray(parsed.kanbanColumns) ||
+        !Array.isArray(parsed.tasks) ||
+        !Array.isArray(parsed.sprints) ||
+        typeof parsed.musicVaultPath !== 'string'
+      ) {
+        await this.persist(migrated);
+      }
+
+      return migrated;
     } catch {
       const initial: CalendarStore = {
-        version: 1,
+        version: 2,
         events: [],
         categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
+        tasks: [],
+        kanbanColumns: DEFAULT_KANBAN_COLUMNS.map((c) => ({ ...c })),
+        sprints: [],
+        musicVaultPath: DEFAULT_MUSIC_VAULT_PATH,
         updatedAt: new Date().toISOString(),
       };
       await this.persist(initial);
@@ -266,11 +527,16 @@ class LocalCalendarStore {
     return this.ensureInitialized();
   }
 
-  async mutate<T>(fn: (store: CalendarStore) => Promise<{ store: CalendarStore; result: T }> | { store: CalendarStore; result: T }): Promise<T> {
+  async mutate<T>(
+    fn: (
+      store: CalendarStore
+    ) => Promise<{ store: CalendarStore; result: T }> | { store: CalendarStore; result: T }
+  ): Promise<T> {
     let outcome!: T;
     const next = this.writeQueue.then(async () => {
       const current = await this.ensureInitialized();
       const { store, result } = await fn(current);
+      store.version = 2;
       store.updatedAt = new Date().toISOString();
       await this.persist(store);
       outcome = result;
@@ -292,6 +558,7 @@ export interface ServerOptions {
   port?: number;
   host?: string;
   dataDir?: string;
+  distDir?: string;
   forceStatic?: boolean;
 }
 
@@ -322,15 +589,21 @@ export async function startServer(options: ServerOptions = {}): Promise<{
           platform: process.platform,
         },
       });
-    } catch (err) {
+    } catch {
       res.status(500).json({ error: 'Failed to read local calendar store' });
     }
   });
 
+  // --- EVENTS API ---
+
   app.post('/api/events', async (req: Request, res: Response) => {
     try {
       const created = await store.mutate((current) => {
-        const validated = validateEventPayload(req.body, current.categories);
+        const validated = validateEventPayload(
+          req.body,
+          current.categories,
+          current.tasks
+        );
         if ('error' in validated) {
           throw new Error(validated.error);
         }
@@ -385,6 +658,7 @@ export async function startServer(options: ServerOptions = {}): Promise<{
           const validatedOverride = validateEventPayload(
             overridePayload,
             current.categories,
+            current.tasks,
             {
               ...existing,
               id: `evt-${crypto.randomUUID()}`,
@@ -407,7 +681,12 @@ export async function startServer(options: ServerOptions = {}): Promise<{
           };
         }
 
-        const validated = validateEventPayload(req.body, current.categories, existing);
+        const validated = validateEventPayload(
+          req.body,
+          current.categories,
+          current.tasks,
+          existing
+        );
         if ('error' in validated) {
           throw new Error(validated.error);
         }
@@ -479,6 +758,8 @@ export async function startServer(options: ServerOptions = {}): Promise<{
       res.status(msg === 'Event not found' ? 404 : 400).json({ error: msg });
     }
   });
+
+  // --- CATEGORIES API ---
 
   app.post('/api/categories', async (req: Request, res: Response) => {
     try {
@@ -567,13 +848,21 @@ export async function startServer(options: ServerOptions = {}): Promise<{
         const reassignedEvents = current.events.map((e) =>
           e.categoryId === categoryId ? { ...e, categoryId: fallbackId } : e
         );
+        const reassignedTasks = current.tasks.map((t) =>
+          t.categoryId === categoryId ? { ...t, categoryId: fallbackId } : t
+        );
         return {
           store: {
             ...current,
             categories: remaining,
             events: reassignedEvents,
+            tasks: reassignedTasks,
           },
-          result: { categories: remaining, events: reassignedEvents },
+          result: {
+            categories: remaining,
+            events: reassignedEvents,
+            tasks: reassignedTasks,
+          },
         };
       });
       res.json(result);
@@ -583,11 +872,559 @@ export async function startServer(options: ServerOptions = {}): Promise<{
     }
   });
 
+  // --- TASKS API ---
+
+  app.post('/api/tasks', async (req: Request, res: Response) => {
+    try {
+      const created = await store.mutate((current) => {
+        const validated = validateTaskPayload(
+          req.body,
+          current.categories,
+          current.kanbanColumns,
+          current.sprints
+        );
+        if ('error' in validated) {
+          throw new Error(validated.error);
+        }
+        const maxOrder = current.tasks
+          .filter((t) => t.columnId === validated.columnId)
+          .reduce((max, t) => Math.max(max, t.order), -1);
+        const taskWithOrder: TaskItem = {
+          ...validated,
+          order:
+            typeof req.body?.order === 'number' ? validated.order : maxOrder + 1,
+        };
+        return {
+          store: {
+            ...current,
+            tasks: [...current.tasks, taskWithOrder],
+          },
+          result: taskWithOrder,
+        };
+      });
+      res.status(201).json({ task: created });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Unable to create task' });
+    }
+  });
+
+  app.put('/api/tasks/:id', async (req: Request, res: Response) => {
+    const taskId = req.params.id;
+    try {
+      const result = await store.mutate((current) => {
+        const idx = current.tasks.findIndex((t) => t.id === taskId);
+        if (idx === -1) {
+          throw new Error('Task not found');
+        }
+        const existing = current.tasks[idx];
+        const validated = validateTaskPayload(
+          req.body,
+          current.categories,
+          current.kanbanColumns,
+          current.sprints,
+          existing
+        );
+        if ('error' in validated) {
+          throw new Error(validated.error);
+        }
+
+        const nextTasks = [...current.tasks];
+        nextTasks[idx] = validated;
+
+        // Keep linked calendar events synced with task title & category
+        const nextEvents = current.events.map((ev) =>
+          ev.linkedTaskId === taskId
+            ? {
+                ...ev,
+                title: validated.title,
+                categoryId: validated.categoryId,
+                updatedAt: new Date().toISOString(),
+              }
+            : ev
+        );
+
+        return {
+          store: {
+            ...current,
+            tasks: nextTasks,
+            events: nextEvents,
+          },
+          result: {
+            task: validated,
+            tasks: nextTasks,
+            events: nextEvents,
+          },
+        };
+      });
+      res.json(result);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to update task';
+      res.status(msg === 'Task not found' ? 404 : 400).json({ error: msg });
+    }
+  });
+
+  app.delete('/api/tasks/:id', async (req: Request, res: Response) => {
+    const taskId = req.params.id;
+    const removeLinkedEvents = req.query.removeLinkedEvents === 'true';
+
+    try {
+      const result = await store.mutate((current) => {
+        const exists = current.tasks.some((t) => t.id === taskId);
+        if (!exists) {
+          throw new Error('Task not found');
+        }
+        const nextTasks = current.tasks.filter((t) => t.id !== taskId);
+        const nextEvents = removeLinkedEvents
+          ? current.events.filter((ev) => ev.linkedTaskId !== taskId)
+          : current.events.map((ev) =>
+              ev.linkedTaskId === taskId ? { ...ev, linkedTaskId: undefined } : ev
+            );
+        return {
+          store: {
+            ...current,
+            tasks: nextTasks,
+            events: nextEvents,
+          },
+          result: {
+            tasks: nextTasks,
+            events: nextEvents,
+          },
+        };
+      });
+      res.json(result);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to delete task';
+      res.status(msg === 'Task not found' ? 404 : 400).json({ error: msg });
+    }
+  });
+
+  app.post('/api/tasks/:id/schedule', async (req: Request, res: Response) => {
+    const taskId = req.params.id;
+    try {
+      const created = await store.mutate((current) => {
+        const task = current.tasks.find((t) => t.id === taskId);
+        if (!task) {
+          throw new Error('Task not found');
+        }
+        const defaultEnd = Math.min(
+          1440,
+          (Number(req.body?.startMinutes) || 540) + (task.estimatedMinutes ?? 60)
+        );
+        const eventPayload = {
+          title: task.title,
+          description: task.description,
+          location: typeof req.body?.location === 'string' ? req.body.location : '',
+          date: req.body?.date,
+          startMinutes: req.body?.startMinutes ?? 540,
+          endMinutes: req.body?.endMinutes ?? defaultEnd,
+          isAllDay: Boolean(req.body?.isAllDay),
+          categoryId: task.categoryId,
+          recurrence: req.body?.recurrence ?? { frequency: 'none', interval: 1 },
+          linkedTaskId: task.id,
+        };
+        const validated = validateEventPayload(
+          eventPayload,
+          current.categories,
+          current.tasks
+        );
+        if ('error' in validated) {
+          throw new Error(validated.error);
+        }
+        return {
+          store: {
+            ...current,
+            events: [...current.events, validated],
+          },
+          result: validated,
+        };
+      });
+      res.status(201).json({ event: created });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to schedule task';
+      res.status(msg === 'Task not found' ? 404 : 400).json({ error: msg });
+    }
+  });
+
+  // --- KANBAN COLUMNS API ---
+
+  app.post('/api/columns', async (req: Request, res: Response) => {
+    try {
+      const name = sanitizeText(req.body?.name, 48);
+      if (!name) {
+        res.status(400).json({ error: 'Column name is required' });
+        return;
+      }
+      const colorKey = VALID_COLOR_KEYS.has(req.body?.colorKey)
+        ? (req.body.colorKey as CategoryColorKey)
+        : 'cobalt';
+      const isDoneColumn = Boolean(req.body?.isDoneColumn);
+
+      const created = await store.mutate((current) => {
+        const maxOrder = current.kanbanColumns.reduce(
+          (m, c) => Math.max(m, c.order),
+          -1
+        );
+        const col: KanbanColumn = {
+          id: `col-${crypto.randomUUID()}`,
+          name,
+          colorKey,
+          order: maxOrder + 1,
+          isDoneColumn,
+        };
+        const nextCols = [...current.kanbanColumns, col];
+        return {
+          store: { ...current, kanbanColumns: nextCols },
+          result: { column: col, kanbanColumns: nextCols },
+        };
+      });
+      res.status(201).json(created);
+    } catch {
+      res.status(500).json({ error: 'Failed to create column' });
+    }
+  });
+
+  app.put('/api/columns/:id', async (req: Request, res: Response) => {
+    const columnId = req.params.id;
+    try {
+      const result = await store.mutate((current) => {
+        const idx = current.kanbanColumns.findIndex((c) => c.id === columnId);
+        if (idx === -1) {
+          throw new Error('Column not found');
+        }
+        const existing = current.kanbanColumns[idx];
+        const nextName =
+          req.body?.name !== undefined
+            ? sanitizeText(req.body.name, 48)
+            : existing.name;
+        if (!nextName) {
+          throw new Error('Column name cannot be empty');
+        }
+        const nextColor =
+          req.body?.colorKey !== undefined && VALID_COLOR_KEYS.has(req.body.colorKey)
+            ? (req.body.colorKey as CategoryColorKey)
+            : existing.colorKey;
+        const nextDone =
+          typeof req.body?.isDoneColumn === 'boolean'
+            ? req.body.isDoneColumn
+            : existing.isDoneColumn;
+        const nextOrder =
+          typeof req.body?.order === 'number' && Number.isFinite(req.body.order)
+            ? Math.max(0, Math.round(req.body.order))
+            : existing.order;
+
+        const nextCols = [...current.kanbanColumns];
+        nextCols[idx] = {
+          ...existing,
+          name: nextName,
+          colorKey: nextColor,
+          isDoneColumn: nextDone,
+          order: nextOrder,
+        };
+        nextCols.sort((a, b) => a.order - b.order);
+
+        return {
+          store: { ...current, kanbanColumns: nextCols },
+          result: { column: nextCols.find((c) => c.id === columnId), kanbanColumns: nextCols },
+        };
+      });
+      res.json(result);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to update column';
+      res.status(msg === 'Column not found' ? 404 : 400).json({ error: msg });
+    }
+  });
+
+  app.delete('/api/columns/:id', async (req: Request, res: Response) => {
+    const columnId = req.params.id;
+    try {
+      const result = await store.mutate((current) => {
+        if (current.kanbanColumns.length <= 1) {
+          throw new Error('At least one column must remain');
+        }
+        const remaining = current.kanbanColumns
+          .filter((c) => c.id !== columnId)
+          .sort((a, b) => a.order - b.order)
+          .map((c, idx) => ({ ...c, order: idx }));
+
+        if (remaining.length === current.kanbanColumns.length) {
+          throw new Error('Column not found');
+        }
+        const fallback = remaining[0];
+        const nextTasks = current.tasks.map((t) =>
+          t.columnId === columnId
+            ? { ...t, columnId: fallback.id, completed: fallback.isDoneColumn }
+            : t
+        );
+        return {
+          store: {
+            ...current,
+            kanbanColumns: remaining,
+            tasks: nextTasks,
+          },
+          result: { kanbanColumns: remaining, tasks: nextTasks },
+        };
+      });
+      res.json(result);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to delete column';
+      res.status(msg === 'Column not found' ? 404 : 400).json({ error: msg });
+    }
+  });
+
+  // --- SPRINTS API ---
+
+  app.post('/api/sprints', async (req: Request, res: Response) => {
+    try {
+      const name = sanitizeText(req.body?.name, 80);
+      if (!name) {
+        res.status(400).json({ error: 'Sprint name is required' });
+        return;
+      }
+      const startDate = req.body?.startDate;
+      const endDate = req.body?.endDate;
+      if (!isValidDateString(startDate) || !isValidDateString(endDate)) {
+        res.status(400).json({ error: 'Valid start and end dates are required' });
+        return;
+      }
+      if (endDate < startDate) {
+        res.status(400).json({ error: 'Sprint end date must be on or after start date' });
+        return;
+      }
+      const goal = sanitizeText(req.body?.goal, 400);
+      const status = VALID_SPRINT_STATUSES.has(req.body?.status)
+        ? (req.body.status as SprintStatus)
+        : 'planned';
+
+      const result = await store.mutate((current) => {
+        const sprint: Sprint = {
+          id: `spr-${crypto.randomUUID()}`,
+          name,
+          goal,
+          startDate,
+          endDate,
+          status,
+          createdAt: new Date().toISOString(),
+        };
+        const baseSprints =
+          status === 'active'
+            ? current.sprints.map((s) =>
+                s.status === 'active' ? { ...s, status: 'completed' as SprintStatus } : s
+              )
+            : current.sprints;
+        const nextSprints = [...baseSprints, sprint];
+        return {
+          store: { ...current, sprints: nextSprints },
+          result: { sprint, sprints: nextSprints },
+        };
+      });
+      res.status(201).json(result);
+    } catch {
+      res.status(500).json({ error: 'Failed to create sprint' });
+    }
+  });
+
+  app.put('/api/sprints/:id', async (req: Request, res: Response) => {
+    const sprintId = req.params.id;
+    try {
+      const result = await store.mutate((current) => {
+        const idx = current.sprints.findIndex((s) => s.id === sprintId);
+        if (idx === -1) {
+          throw new Error('Sprint not found');
+        }
+        const existing = current.sprints[idx];
+        const name =
+          req.body?.name !== undefined
+            ? sanitizeText(req.body.name, 80)
+            : existing.name;
+        if (!name) {
+          throw new Error('Sprint name cannot be empty');
+        }
+        const goal =
+          req.body?.goal !== undefined
+            ? sanitizeText(req.body.goal, 400)
+            : existing.goal;
+        const startDate =
+          req.body?.startDate !== undefined ? req.body.startDate : existing.startDate;
+        const endDate =
+          req.body?.endDate !== undefined ? req.body.endDate : existing.endDate;
+        if (!isValidDateString(startDate) || !isValidDateString(endDate) || endDate < startDate) {
+          throw new Error('Invalid sprint date range');
+        }
+        const status =
+          req.body?.status !== undefined && VALID_SPRINT_STATUSES.has(req.body.status)
+            ? (req.body.status as SprintStatus)
+            : existing.status;
+
+        let nextSprints = [...current.sprints];
+        if (status === 'active') {
+          nextSprints = nextSprints.map((s) =>
+            s.id !== sprintId && s.status === 'active'
+              ? { ...s, status: 'completed' as SprintStatus }
+              : s
+          );
+        }
+        nextSprints[idx] = {
+          ...existing,
+          name,
+          goal,
+          startDate,
+          endDate,
+          status,
+        };
+
+        // If completing a sprint and moveIncompleteToBacklog is true, unassign incomplete tasks
+        let nextTasks = current.tasks;
+        if (status === 'completed' && req.body?.moveIncompleteToBacklog === true) {
+          nextTasks = current.tasks.map((t) =>
+            t.sprintId === sprintId && !t.completed
+              ? { ...t, sprintId: undefined }
+              : t
+          );
+        }
+
+        return {
+          store: { ...current, sprints: nextSprints, tasks: nextTasks },
+          result: { sprint: nextSprints[idx], sprints: nextSprints, tasks: nextTasks },
+        };
+      });
+      res.json(result);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to update sprint';
+      res.status(msg === 'Sprint not found' ? 404 : 400).json({ error: msg });
+    }
+  });
+
+  app.delete('/api/sprints/:id', async (req: Request, res: Response) => {
+    const sprintId = req.params.id;
+    try {
+      const result = await store.mutate((current) => {
+        const nextSprints = current.sprints.filter((s) => s.id !== sprintId);
+        if (nextSprints.length === current.sprints.length) {
+          throw new Error('Sprint not found');
+        }
+        const nextTasks = current.tasks.map((t) =>
+          t.sprintId === sprintId ? { ...t, sprintId: undefined } : t
+        );
+        return {
+          store: { ...current, sprints: nextSprints, tasks: nextTasks },
+          result: { sprints: nextSprints, tasks: nextTasks },
+        };
+      });
+      res.json(result);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to delete sprint';
+      res.status(msg === 'Sprint not found' ? 404 : 400).json({ error: msg });
+    }
+  });
+
+  // --- OBSIDIAN MUSIC VAULT API ---
+
+  app.get('/api/music', async (_req: Request, res: Response) => {
+    try {
+      const current = await store.read();
+      const vaultPath = current.musicVaultPath || DEFAULT_MUSIC_VAULT_PATH;
+      const library = await readMusicLibrary(vaultPath);
+      res.json(library);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Failed to read Music vault',
+      });
+    }
+  });
+
+  app.put('/api/music/config', async (req: Request, res: Response) => {
+    try {
+      const cleanPath = sanitizeVaultPath(req.body?.vaultPath);
+      if (!cleanPath) {
+        res.status(400).json({ error: 'Valid Music folder path is required' });
+        return;
+      }
+      await store.mutate((current) => ({
+        store: { ...current, musicVaultPath: cleanPath },
+        result: cleanPath,
+      }));
+      const library = await readMusicLibrary(cleanPath);
+      res.json(library);
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Failed to update Music folder path',
+      });
+    }
+  });
+
+  app.post('/api/music/init', async (req: Request, res: Response) => {
+    try {
+      const current = await store.read();
+      const requested = sanitizeVaultPath(req.body?.vaultPath);
+      const targetPath = requested || current.musicVaultPath || DEFAULT_MUSIC_VAULT_PATH;
+      if (requested && requested !== current.musicVaultPath) {
+        await store.mutate((st) => ({
+          store: { ...st, musicVaultPath: requested },
+          result: requested,
+        }));
+      }
+      const library = await initializeMusicVaultStructure(targetPath);
+      res.json(library);
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Failed to initialize Music folder',
+      });
+    }
+  });
+
+  app.post('/api/music/albums', async (req: Request, res: Response) => {
+    try {
+      const current = await store.read();
+      const vaultPath = current.musicVaultPath || DEFAULT_MUSIC_VAULT_PATH;
+      const library = await saveAlbumToVault({
+        vaultPath,
+        title: String(req.body?.title ?? ''),
+        originalTitle:
+          typeof req.body?.originalTitle === 'string' ? req.body.originalTitle : undefined,
+        artistName: String(req.body?.artistName ?? ''),
+        date: String(req.body?.date ?? ''),
+        likedSongs: Array.isArray(req.body?.likedSongs) ? req.body.likedSongs : [],
+      });
+      res.status(201).json(library);
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Unable to save album markdown',
+      });
+    }
+  });
+
+  app.post('/api/music/artists', async (req: Request, res: Response) => {
+    try {
+      const current = await store.read();
+      const vaultPath = current.musicVaultPath || DEFAULT_MUSIC_VAULT_PATH;
+      const status = req.body?.status === 'para-ouvir' ? 'para-ouvir' : 'ouvi';
+      const library = await saveArtistToVault({
+        vaultPath,
+        name: String(req.body?.name ?? ''),
+        status,
+        albums: Array.isArray(req.body?.albums) ? req.body.albums : [],
+        createFile: req.body?.createFile !== false,
+      });
+      res.status(201).json(library);
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Unable to save artist markdown',
+      });
+    }
+  });
+
+  // --- BACKUP IMPORT API ---
+
   app.post('/api/import', async (req: Request, res: Response) => {
     try {
       const mode = req.body?.mode === 'replace' ? 'replace' : 'merge';
       const rawCategories = Array.isArray(req.body?.categories) ? req.body.categories : [];
       const rawEvents = Array.isArray(req.body?.events) ? req.body.events : [];
+      const rawColumns = Array.isArray(req.body?.kanbanColumns)
+        ? req.body.kanbanColumns
+        : [];
+      const rawSprints = Array.isArray(req.body?.sprints) ? req.body.sprints : [];
+      const rawTasks = Array.isArray(req.body?.tasks) ? req.body.tasks : [];
 
       const result = await store.mutate((current) => {
         const sanitizedCats: CalendarCategory[] = [];
@@ -620,9 +1457,105 @@ export async function startServer(options: ServerOptions = {}): Promise<{
                 ),
               ];
 
+        const sanitizedCols: KanbanColumn[] = [];
+        for (const col of rawColumns) {
+          if (!col || typeof col !== 'object') continue;
+          const record = col as Record<string, unknown>;
+          const id = sanitizeText(record.id, 80) || `col-${crypto.randomUUID()}`;
+          const name = sanitizeText(record.name, 48);
+          if (!name) continue;
+          const colorKey = VALID_COLOR_KEYS.has(record.colorKey as CategoryColorKey)
+            ? (record.colorKey as CategoryColorKey)
+            : 'cobalt';
+          sanitizedCols.push({
+            id,
+            name,
+            colorKey,
+            order:
+              typeof record.order === 'number' && Number.isFinite(record.order)
+                ? record.order
+                : sanitizedCols.length,
+            isDoneColumn: Boolean(record.isDoneColumn),
+          });
+        }
+
+        const mergedColumns =
+          mode === 'replace'
+            ? sanitizedCols.length > 0
+              ? sanitizedCols
+              : current.kanbanColumns
+            : [
+                ...current.kanbanColumns,
+                ...sanitizedCols.filter(
+                  (nc) => !current.kanbanColumns.some((ec) => ec.id === nc.id)
+                ),
+              ];
+
+        const validSprints: Sprint[] = [];
+        for (const sp of rawSprints) {
+          if (!sp || typeof sp !== 'object') continue;
+          const r = sp as Record<string, unknown>;
+          const name = sanitizeText(r.name, 80);
+          if (!name || !isValidDateString(r.startDate) || !isValidDateString(r.endDate)) {
+            continue;
+          }
+          validSprints.push({
+            id: sanitizeText(r.id, 80) || `spr-${crypto.randomUUID()}`,
+            name,
+            goal: sanitizeText(r.goal, 400),
+            startDate: r.startDate,
+            endDate: r.endDate,
+            status: VALID_SPRINT_STATUSES.has(r.status as SprintStatus)
+              ? (r.status as SprintStatus)
+              : 'planned',
+            createdAt:
+              typeof r.createdAt === 'string' ? r.createdAt : new Date().toISOString(),
+          });
+        }
+
+        const mergedSprints =
+          mode === 'replace'
+            ? validSprints
+            : [
+                ...current.sprints,
+                ...validSprints.filter(
+                  (ns) => !current.sprints.some((es) => es.id === ns.id)
+                ),
+              ];
+
+        const validTasks: TaskItem[] = [];
+        for (const t of rawTasks) {
+          const validated = validateTaskPayload(
+            t,
+            mergedCategories,
+            mergedColumns,
+            mergedSprints
+          );
+          if (!('error' in validated)) {
+            const rawId =
+              t && typeof t === 'object' && typeof (t as Record<string, unknown>).id === 'string'
+                ? sanitizeText((t as Record<string, unknown>).id, 80)
+                : '';
+            validTasks.push({
+              ...validated,
+              id: rawId || validated.id,
+            });
+          }
+        }
+
+        const mergedTasks =
+          mode === 'replace'
+            ? validTasks
+            : [
+                ...current.tasks,
+                ...validTasks.filter(
+                  (nt) => !current.tasks.some((et) => et.id === nt.id)
+                ),
+              ];
+
         const validEvents: CalendarEvent[] = [];
         for (const ev of rawEvents) {
-          const validated = validateEventPayload(ev, mergedCategories);
+          const validated = validateEventPayload(ev, mergedCategories, mergedTasks);
           if (!('error' in validated)) {
             const rawId =
               ev && typeof ev === 'object' && typeof (ev as Record<string, unknown>).id === 'string'
@@ -646,9 +1579,13 @@ export async function startServer(options: ServerOptions = {}): Promise<{
               ];
 
         const nextStore: CalendarStore = {
-          version: 1,
+          version: 2,
           categories: mergedCategories,
           events: mergedEvents,
+          tasks: mergedTasks,
+          kanbanColumns: mergedColumns,
+          sprints: mergedSprints,
+          musicVaultPath: current.musicVaultPath || DEFAULT_MUSIC_VAULT_PATH,
           updatedAt: new Date().toISOString(),
         };
 
@@ -657,7 +1594,10 @@ export async function startServer(options: ServerOptions = {}): Promise<{
           result: {
             events: nextStore.events,
             categories: nextStore.categories,
-            importedCount: validEvents.length,
+            tasks: nextStore.tasks,
+            kanbanColumns: nextStore.kanbanColumns,
+            sprints: nextStore.sprints,
+            importedCount: validEvents.length + validTasks.length,
           },
         };
       });
@@ -668,9 +1608,25 @@ export async function startServer(options: ServerOptions = {}): Promise<{
     }
   });
 
-  const distDir = path.resolve(process.cwd(), 'dist');
+  const distDir = (() => {
+    if (options.distDir) {
+      return path.resolve(options.distDir);
+    }
+    if (typeof __dirname !== 'undefined') {
+      return path.basename(__dirname) === 'dist'
+        ? __dirname
+        : path.join(__dirname, 'dist');
+    }
+    const currentDir = path.dirname(fileURLToPath(import.meta.url));
+    const appRoot =
+      path.basename(currentDir) === 'dist'
+        ? path.resolve(currentDir, '..')
+        : currentDir;
+    return path.join(appRoot, 'dist');
+  })();
+
   let useStatic = Boolean(options.forceStatic || process.env.NODE_ENV === 'production');
-  if (useStatic) {
+  if (useStatic && !options.forceStatic) {
     try {
       await fs.access(path.join(distDir, 'index.html'));
     } catch {
@@ -679,8 +1635,9 @@ export async function startServer(options: ServerOptions = {}): Promise<{
   }
 
   if (useStatic) {
+    await fs.access(path.join(distDir, 'index.html'));
     app.use(express.static(distDir));
-    app.use('/src/assets', express.static(path.resolve(process.cwd(), 'src/assets')));
+    app.use('/src/assets', express.static(path.join(distDir, 'src', 'assets')));
     app.get('*', (_req: Request, res: Response) => {
       res.sendFile(path.join(distDir, 'index.html'));
     });
@@ -713,6 +1670,8 @@ export async function startServer(options: ServerOptions = {}): Promise<{
 }
 
 const isEntrypoint =
+  typeof import.meta !== 'undefined' &&
+  typeof import.meta.url === 'string' &&
   typeof process.argv[1] === 'string' &&
   import.meta.url === pathToFileURL(process.argv[1]).href;
 

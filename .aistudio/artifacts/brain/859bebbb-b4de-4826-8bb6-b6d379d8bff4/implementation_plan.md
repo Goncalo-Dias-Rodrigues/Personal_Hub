@@ -1,135 +1,122 @@
-# Tempo — High-Contrast Personal Calendar & Daily Scheduler
+# Obsidian Music Workspace (`Music` Tab)
 
-A keyboard-friendly, high-contrast dark mode calendar application designed for planning your day across **Day**, **Week**, and **Month** views, backed by local filesystem persistence so your schedule lives directly on the machine where the repository is cloned or packaged.
+Add a fifth **Music** workspace tab to Tempo that reads, creates, edits, and automatically cross-links your Obsidian Markdown library (`Artistas.md`, `Álbuns.md`, `Artistas/*.md`, and `Álbuns/*.md`), while letting you schedule listening sessions straight to your Calendar or Tasks.
 
----
+## User Review & Critical Decisions
 
-### User Review & Critical Decisions
+> [!IMPORTANT] All key workflow, path, and template formatting decisions were confirmed during clarification and are baked into this plan.
 
-> [!IMPORTANT]
-> **Dedicated Desktop Window, App Icon & Local `.exe` Strategy**: The project will ship as a complete desktop application powered by an **Electron native window shell** with a **custom Tempo calendar app icon**, a dedicated dark desktop window frame (with integrated window controls and taskbar/dock icon), single-instance launch protection, and local filesystem JSON persistence (`data/` in the cloned folder or OS user-data directory when packaged as an `.exe`). Because this AI Studio workspace runs inside a Linux web sandbox that cannot display native Windows GUI windows or compile `.exe` binaries directly in-browser, the live preview renders the full app inside the preview frame while every Electron window launcher, custom icon asset, and `.exe` build configuration is bundled in the repository so cloning and running `npm run electron:dev` opens the dedicated desktop window and `npm run dist:win` builds the standalone Windows `.exe`.
-
-- **Confirmed App Shell**: Dedicated native desktop window with custom app icon (no browser tabs or chrome when launched via Electron).
-- **Confirmed Views**: Day, Week, and Month views with shared state and instant switching.
-- **Confirmed Visual Aesthetic**: Dark mode high-contrast workspace (`#090D16` obsidian canvas, `#131A26` structural surfaces, electric cobalt & amber accents, tabular monospace timestamps).
-- **Confirmed Scheduling Capabilities**: Click-and-drag time block creation, color-coded categories, recurring daily/weekly events, and live search + category filtering.
+- **Confirmed — Automatic Cross-Linking**: Creating or updating an Album automatically writes the album `.md` note, adds `- [[Album]]` to `Álbuns.md`, creates or updates the artist `.md` note under `Artistas/`, and ensures the artist appears under `### Ouvi` in `Artistas.md` (promoting them from `### Para Ouvir` if already queued there).
+- **Confirmed — Editable Pre-Filled Vault Path**: Tempo pre-fills `C:\Users\Gdrtu\Documents\Obsidian\Life\Life Long Goals\Música` as the default Music vault folder and lets you edit or test the folder path directly inside the Music workspace.
+- **Confirmed — Browsing, Editing & Scheduling**: Beyond creating templates, the **Music** tab lets you browse and edit existing Artists and Albums, move artists between **Para Ouvir** and **Ouvi**, and send listening sessions straight to Tempo's **Calendar** or **Tasks**.
+- **Confirmed — Exact Template Formatting**: Album notes follow your exact Markdown structure (`DD/MM/YYYY` date, `[[Artist]]`, blank line, `Liked Songs:`, and `- Song` lines with optional `[[Song]]` wikilink toggles per track), and Artist notes list `- [[Album]]` entries.
 
 ---
 
-### 1. Overview & Core Concept
+## 1. Overview & Core Concept
 
-- **What It Does**: Lets you schedule, inspect, reschedule, and search your daily events across an hourly Day timeline, a 7-day Week grid, and a full Month overview—complete with all-day banners, recurring event series, color-coded categories, and drag-based time blocking.
-- **Target Persona**: Individual planners and builders who want a fast, private, distraction-free daily calendar they own locally on their computer rather than a cloud-hosted subscription service.
-- **Key Value**: Instant click-and-drag scheduling and unified local disk storage that travels cleanly with your cloned repository or desktop build.
-
----
-
-### 2. User Experience & Visual Design
-
-- **Key User Flows**:
-  1. **Zero-State & First Schedule**: Opening the app displays today's schedule centered around working hours with a live current-time hairline indicator; if no events exist yet, a subtle empty-state prompt invites you to click "+ New Event" or drag directly across any time slot.
-  2. **Click-and-Drag Time Block Creation**: Pressing and dragging vertically on any Day or Week time column highlights a live translucent time-selection ghost block with start/end timestamps (`09:30 – 11:00`), releasing immediately opens the Event Editor pre-filled with that exact date and time window.
-  3. **Drag-to-Move & Resize**: Existing time blocks can be dragged to another hour/day or resized from their bottom edge to adjust duration, saving automatically to local disk.
-  4. **Recurring Series & Exceptions**: Events can repeat Daily, Weekdays (Mon–Fri), or Weekly (with optional end date or occurrence count). Editing or deleting a recurring occurrence prompts cleanly for *"This occurrence only"* vs. *"Entire series"*.
-  5. **Search & Category Filtering**: Typing in the sidebar search box or toggling category checkboxes filters events live across Day, Week, and Month views without losing scroll position.
-  6. **Local Backup & Portability**: A compact data drawer/menu lets you export your schedule as a portable `.json` or `.ics` file or import an existing backup anytime.
-
-- **Visual Identity & Theme**:
-  - *Aesthetic Direction*: High-contrast dark editorial productivity workspace—sharp geometric alignment, crisp 1px borders, zero visual clutter, and clear focal hierarchy.
-  - *Color Palette & Mood*:
-    - Dominant Canvas (`--background`): Deep Obsidian (`#090D16`, 60% of viewport)
-    - Structural Surfaces (`--surface` / `--card`): Midnight Slate (`#111827` and `#161F30`, 30% of viewport) with `1px solid rgba(248, 250, 252, 0.08)` hairline dividers
-    - Primary Text & High-Contrast Type: Crisp Alabaster (`#F8FAFC`) and Cool Slate (`#94A3B8`)
-    - Action Accent (`--primary`): Electric Cobalt (`#3B82F6`, 10% accent budget) for primary CTAs and selected states, paired with Warm Amber (`#F59E0B`) strictly for the live "Now" time indicator
-    - Event Category Palette: Six distinct, high-contrast dark-surface tints (Cobalt, Emerald, Amber, Rose, Violet, Cyan) rendered with subtle translucent fills and crisp 1px all-around category borders (avoiding thick left stripe borders or pill sandwiches)
-  - *Typography & Hierarchy*:
-    - Display & Section Headings: `Plus Jakarta Sans` (SemiBold 600, optical tracking compensation for dark surfaces)
-    - UI & Event Titles: `DM Sans` (Regular 400 / Medium 500, crisp legibility at 13px–15px)
-    - Timestamps, Durations & Grid Dates: `JetBrains Mono` with `tabular-nums` so hourly rows (`09:00`, `14:30`) align vertically with zero jitter
-  - *Layout & Spatial Composition*:
-    - Dedicated desktop window chrome: custom dark frameless titlebar region (draggable window header with minimize, maximize, and close controls when running in Electron, paired with the custom geometric Tempo app icon) seamlessly integrated above the 3-zone workspace header
-    - Clean 3-zone top bar: `[App Icon + Brand Wordmark] — [Day · Week · Month view switcher + Today / Prev / Next] — [Primary "+ New Event" CTA]`
-    - Fixed `268px` collapsible left sidebar housing the interactive mini month picker, live search input, color-coded category filter toggles (with add/edit category modal), and upcoming agenda summary
-    - Full-height scrollable calendar viewport with synchronized sticky day headers and all-day event strip
-
-- **Interactive Feedback & Motion**:
-  - Instant optimistic UI updates paired with local disk persistence (`≤ 150ms` hover/press transitions using `cubic-bezier(0.16, 1, 0.3, 1)`).
-  - Clean skeleton loading bars on initial fetch, clear inline validation feedback in modals, and a subtle undo toast when deleting or rescheduling an event.
+- **What It Does**: Adds a **Music** mode (`5` shortcut) to Tempo's top navigation bar. Inside, you get a dedicated Obsidian Music studio tailored specifically to your `Música` folder structure—eliminating manual copy-pasting across four separate Markdown files every time you listen to a new album or queue an artist.
+- **Target Audience & Context**: Built directly for your personal Windows desktop Obsidian workflow inside Tempo (`npm run electron:start` / `Tempo.exe`), while remaining safe and informative if opened from another machine where that local directory does not exist yet.
+- **Key Value**: One quick form saves and cross-links every related Obsidian file accurately, keeps `Ouvi` / `Para Ouvir` organized, and connects music discovery to your daily Tempo schedule.
 
 ---
 
-### 3. Key Product Decisions & Trade-Offs
+## 2. User Experience & Visual Design
 
-- **Decision 1: Local JSON File Persistence via Express Backend vs. Browser-Only `localStorage`**
-  - *Chosen Approach*: Store events and categories in a local JSON data file on disk (`data/calendar-data.json`, overridable via a `DATA_DIR` environment variable) served by an integrated Node.js/Express API, with client-side optimistic caching.
-  - *Why*: `localStorage` is tied to a specific browser profile and port; storing data on the local filesystem ensures your schedule truly persists inside the cloned folder or desktop app data directory across restarts and exports cleanly.
-  - *Alternatives Considered*: SQLite native bindings (adds C++ build-tool friction when cloning on Windows) or Firebase cloud auth (contradicts the offline/local-machine requirement).
+### Key User Flows
 
-- **Decision 2: Complete Electron Window Shell & Custom App Icon vs. Browser-Only Web App**
-  - *Chosen Approach*: Bundle a dedicated Electron main-process launcher, IPC preload bridge for native window controls (minimize/maximize/close), custom high-resolution Tempo app icon assets (`.png`, `.ico`, `.svg`), and `electron-builder` packaging configuration alongside the React + Express core.
-  - *Why*: Ensures the app launches in its own dedicated native window with its own taskbar/desktop icon rather than inside a web browser, while still allowing instant interactive preview inside AI Studio before cloning.
-  - *Trade-Off*: Native `.exe` compilation and Electron binary installation (`npm run electron:install` / `npm run dist:win`) run on the user's local machine after cloning so the browser sandbox stays fast and conflict-free.
+1. **First Launch & Vault Connection Check**:
+   - Opening the **Music** tab automatically scans the configured `Música` path (`C:\Users\Gdrtu\Documents\Obsidian\Life\Life Long Goals\Música` by default).
+   - If the folder is reachable, Tempo immediately loads your `Artistas.md` (`Ouvi` and `Para Ouvir`), `Álbuns.md`, and individual artist/album `.md` files.
+   - If the path is missing on the current machine (or you want to switch vaults), a clean inline **Vault Folder** bar lets you edit the path, initialize missing `Artistas`/`Álbuns` folders if desired, and retry.
+2. **Logging a New Album (Template Builder)**:
+   - Clicking **New Album** (or `+` in the top bar) opens a clean editor with: Album Title, Artist (searchable autocomplete from existing `Ouvi` & `Para Ouvir` artists or type a new one), Date (`DD/MM/YYYY`, defaulted to today with a calendar date picker), and an interactive **Liked Songs** list (Enter to add track rows, optional `[[ ]]` wikilink toggle per track, drag/reorder or quick paste).
+   - Live Markdown preview shows the exact `.md` output and lists the files that will be updated (`Álbuns/<Album>.md`, `Álbuns.md`, `Artistas/<Artist>.md`, and `Artistas.md`).
+   - Saving writes all files atomically and refreshes the library immediately.
+3. **Managing Artists (`Ouvi` vs `Para Ouvir`)**:
+   - Switch between **Albums**, **Artists (Ouvi)**, and **Para Ouvir** sub-tabs, plus a live search bar filtering by artist, album, or liked song.
+   - Clicking any **Artist** or **Album** opens its detail/edit panel so you can update dates, add/remove liked songs, add new albums to that artist, or click **Move to Ouvi** on a queued artist.
+4. **Scheduling Listening Sessions**:
+   - Any album or `Para Ouvir` artist offers **Schedule Listen** (opens Tempo's Event Modal pre-filled as a Calendar time block) and **Add to Tasks** (opens Tempo's Task Modal pre-filled with a listening task).
 
-- **Decision 3: Dynamic Recurrence Expansion Engine with Per-Occurrence Overrides**
-  - *Chosen Approach*: Store recurrence rules (`daily`, `weekdays`, `weekly`, `interval`, `until`, `count`, `excludedDates`) on master event records and expand occurrences dynamically for the active Day, Week, or Month date window, creating standalone override records only when editing a single instance.
-  - *Why*: Keeps the local JSON store compact, avoids generating thousands of duplicate rows for multi-year weekly events, and supports reliable *"This event only"* vs. *"All events in series"* editing.
+### Visual Identity & Theme
+
+- **Aesthetic Direction**: Matches Tempo's dark-slate studio aesthetic (`#090D16` primary canvas, `#0F172A` / `#141C2B` structural panels, `#3B82F6` primary action accent) with high-contrast legibility and editorial restraint.
+- **Typography & Tabular Discipline**: Uses Tempo's `Plus Jakarta Sans` / `Outfit` display hierarchy paired with monospace `JetBrains Mono` (`tabular-nums`) for `DD/MM/YYYY` dates, track counts, album counts, and the raw Markdown preview pane.
+- **Zero-Pill & Single-Elevation Rules**:
+  - Top bar preserves the 3-zone single-row contract: `Tempo — [Calendar | Tasks | Board | Sprints | Music] — [New Album]`.
+  - Metadata (release/listen dates, artist names, song counts, `Ouvi` / `Para Ouvir` labels) renders as clean unboxed text separated by `·` rather than pill badges or thick left borders.
+  - Interactive filter tabs (`Albums`, `Ouvi`, `Para Ouvir`) use crisp segmented buttons, and panels maintain single-level depth with `1px` hairline borders (`border-white/[0.08]`).
 
 ---
 
-### 4. Technical Architecture & Data Strategy
+## 3. Key Product Decisions & Trade-Offs
 
-- **Architecture & Component Diagram**:
+- **Decision 1: Direct Filesystem Parsing vs. Duplicated Database Storage**
+  - *Chosen Approach*: Read and write your actual `.md` files in the configured Obsidian folder on demand, storing only the vault folder path setting inside Tempo's local store.
+  - *Why*: Your Obsidian vault remains the single source of truth—any edits you make directly inside Obsidian appear in Tempo immediately without sync conflicts.
+  - *Alternatives Considered*: Mirroring albums/artists inside `calendar.json`; rejected because it would drift out of sync with edits made inside Obsidian.
 
-```text
-┌─────────────────────────────────────────────────────────────────────────┐
-│             Native Desktop Shell (Electron BrowserWindow)               │
-│  • Custom Tempo App Icon (Taskbar / Window / .exe Executable Icon)      │
-│  • Frameless Dark Window + Preload IPC (Minimize / Maximize / Close)    │
-│  • Single-Instance Lock & OS User-Data Directory Resolution             │
-│                                                                         │
-│  ┌───────────────────────────────────────────────────────────────────┐  │
-│  │                    Calendar Workspace UI (React)                  │  │
-│  │                                                                   │  │
-│  │  ┌──────────────────┐   ┌──────────────────────────────────────┐  │  │
-│  │  │   Top Bar Nav    │   │        Calendar State Context        │  │  │
-│  │  │ (View, Today, +) │◄─►│ • Events & Recurrence Engine         │  │  │
-│  │  └──────────────────┘   │ • Active Date, View, Search, Filters │  │  │
-│  │  ┌──────────────────┐   │ • Optimistic Updates & Undo History  │  │  │
-│  │  │  Left Sidebar    │   └──────────────────┬───────────────────┘  │  │
-│  │  │ • Mini Calendar  │                      │                      │  │
-│  │  │ • Search Input   │   ┌──────────────────▼───────────────────┐  │  │
-│  │  │ • Category List  │   │       Active Calendar Viewport       │  │  │
-│  │  │ • Import/Export  │   │ • Day View   (24h grid + drag block) │  │  │
-│  │  └──────────────────┘   │ • Week View  (7-col + overlap layout)│  │  │
-│  │                         │ • Month View (6-row + day drawer)    │  │  │
-│  │                         └──────────────────┬───────────────────┘  │  │
-│  └────────────────────────────────────────────┼──────────────────────┘  │
-└───────────────────────────────────────────────┼─────────────────────────┘
-                                                │ Local Loopback REST (/api/*)
-┌───────────────────────────────────────────────▼─────────────────────────┐
-│                 Embedded Local Express Server (Node.js)                 │
-│                                                                         │
-│  • Input Schema Validation & Path-Confined Storage Guard                │
-│  • Atomic Write Queue (temp file -> rename) to Local Data Directory     │
-│  • Serves Dev Preview (Port 3000) or Embedded Production Bundle         │
-└───────────────────────────────────────────────┬─────────────────────────┘
-                                                │ fs/promises
-┌───────────────────────────────────────────────▼─────────────────────────┐
-│                Local Filesystem (./data or OS UserData)                 │
-│     Portable Event & Category JSON Store (Zero Cloud Dependencies)      │
-└─────────────────────────────────────────────────────────────────────────┘
+- **Decision 2: Safe Non-Destructive Markdown Updating**
+  - *Chosen Approach*: Append new `- [[Name]]` entries and update `### Ouvi` / `### Para Ouvir` sections in place while preserving existing lines and any trailing note structure.
+  - *Why*: Protects existing Obsidian formatting, custom ordering, and trailing lines instead of regenerating whole index files destructively.
+
+- **Decision 3: Seamless Calendar & Task Integration**
+  - *Chosen Approach*: Reuse Tempo's existing `EventModal` and `TaskModal` pre-populated with listening session details rather than building separate mini-schedulers.
+  - *Why*: Listening blocks immediately appear in your Day/Week/Month calendar and To-Do/Board/Sprints views with full drag-and-drop and completion sync.
+
+---
+
+## 4. Technical Architecture & Data Strategy
+
+### System Architecture
+
+```
+┌──────────────────────────────────────────────────────────────────────┐
+│ Top Bar: Tempo  —  Calendar | Tasks | Board | Sprints | Music  — CTA │
+└──────────────────────────────────────────────────────────────────────┘
+                                   │
+                                   ▼
+┌──────────────────────────────────────────────────────────────────────┐
+│ Music Workspace View                                                 │
+│  ├─ Vault Path Bar (editable path + status + refresh)                │
+│  ├─ Library Browser (Albums / Ouvi / Para Ouvir + Search)            │
+│  ├─ Detail & Template Editor (Album & Artist forms + Liked Songs)    │
+│  └─ Live Markdown Preview + Schedule Listen / Add Task triggers      │
+└──────────────┬───────────────────────────────────────┬───────────────┘
+               │ HTTP /api/music/*                     │ Pre-filled
+               ▼                                       ▼
+┌──────────────────────────────────┐   ┌───────────────────────────────┐
+│ Local Music Vault Service        │   │ Existing Tempo Store & Modals │
+│  ├─ Path confinement & validator │   │  ├─ EventModal (Time Block)   │
+│  ├─ Obsidian Markdown parser     │   │  ├─ TaskModal (To-Do / Board) │
+│  └─ Atomic file & index writer   │   │  └─ Saved vault path setting  │
+└──────────────┬───────────────────┘   └───────────────────────────────┘
+               │ Strict confined fs read/write
+               ▼
+┌──────────────────────────────────────────────────────────────────────┐
+│ Local Obsidian Music Folder                                          │
+│  ├─ Artistas.md  (### Ouvi / ### Para Ouvir)                         │
+│  ├─ Álbuns.md    (- [[Album]])                                       │
+│  ├─ Artistas/<Artist>.md                                             │
+│  └─ Álbuns/<Album>.md                                                │
+└──────────────────────────────────────────────────────────────────────┘
 ```
 
-- **Data Model & State**:
-  - **Event**: `{ id, title, description, location, date (YYYY-MM-DD), startMinutes (0–1439), endMinutes (1–1440), isAllDay, categoryId, recurrence: { frequency: 'none' | 'daily' | 'weekdays' | 'weekly', interval, endDate?, count?, excludedDates?: string[] }, seriesMasterId?, originalDate?, createdAt, updatedAt }`
-  - **Category**: `{ id, name, colorKey ('cobalt' | 'emerald' | 'amber' | 'rose' | 'violet' | 'cyan'), visible: boolean }`
-  - **Client UI State**: `currentView ('day' | 'week' | 'month')`, `anchorDate`, `searchQuery`, `selectedCategoryIds`, `modalState (closed | create | edit)`, `dragSelectionState`.
+### Data Model & API Surface
 
-- **Interactive Component & State Mapping**:
-  - *Grid Interaction Layer (Day & Week)*: Pointer down on an hourly slot captures start slot (snapped to 15-minute increments); pointer move expands the selection preview; pointer up opens the Event Editor Modal with pre-populated date and time bounds. Dragging an existing event block translates its time/day delta with visual snap guides; dragging its bottom handle adjusts `endMinutes`.
-  - *Overlap Layout Engine*: Computes concurrent event clusters within each day column so overlapping events cleanly split column width (`1/N` width offsets) without hiding behind one another.
-  - *Recurrence Resolution*: Before rendering any view window `[rangeStart, rangeEnd]`, the expansion utility projects matching recurring master events onto visible dates, skipping any `excludedDates` and prioritizing single-instance overrides.
-  - *Security & Integrity Safeguards*:
-    - All API payloads are strictly validated for expected types, string lengths, and valid date/time bounds before persisting.
-    - Filesystem storage paths are resolved via `path.resolve` and verified to stay strictly within the configured `data/` directory, using atomic temp-file writes to prevent partial JSON corruption.
-    - All user-entered event titles, notes, and search strings render exclusively through safe React text bindings.
+- **Vault Configuration (`musicVaultPath`)**: Stored cleanly inside Tempo's local store (`calendar.json`), initialized to `C:\Users\Gdrtu\Documents\Obsidian\Life\Life Long Goals\Música` and updatable via API.
+- **Parsed Library Payload**:
+  - **Albums**: `title`, `fileName`, `date` (`DD/MM/YYYY`), `artistName`, `likedSongs` (`{ title, wikilink }[]`), `inIndex`, `hasFile`, `rawContent`.
+  - **Artists**: `name`, `fileName`, `status` (`ouvi` | `para-ouvir` | `unlisted`), `albums` (`string[]`), `hasFile`, `rawContent`.
+- **Music API Endpoints**:
+  - Fetch library status, parsed artists, albums, and configured vault path.
+  - Update vault folder path (with accessibility validation).
+  - Create or update an Album (auto-writes album `.md`, updates `Álbuns.md`, creates/updates artist `.md`, and ensures artist is under `### Ouvi` in `Artistas.md`).
+  - Create or update an Artist (writes/updates artist `.md`, updates `Artistas.md` section, and supports moving between `### Para Ouvir` and `### Ouvi`).
+
+### Security Safeguards
+
+- **Strict Path Confinement & Filename Sanitization**: Every artist and album filename is sanitized to strip directory traversal sequences (`..`), path separators, and invalid filesystem characters, and every resolved `.md` path is verified to remain strictly inside the configured Music vault folder before reading or writing.
+- **Validated Input & Atomic Writes**: All dates, section targets, song lists, and folder paths are validated on the server and written atomically via temporary files inside a serialized write queue so partial writes cannot corrupt your Obsidian notes.
+- **Safe Text Rendering**: Parsed Markdown notes, titles, and track lines are rendered exclusively via React text bindings rather than raw HTML injection.

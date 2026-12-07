@@ -1,0 +1,1360 @@
+import {
+  ArrowRight,
+  CalendarPlus,
+  CheckSquare,
+  Disc3,
+  FolderCheck,
+  FolderOpen,
+  Link2,
+  ListMusic,
+  Plus,
+  RefreshCw,
+  Save,
+  Search,
+  Trash2,
+  UserPlus,
+  Users,
+} from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { FormEvent } from 'react';
+import { useCalendar } from '../context/CalendarContext';
+import type {
+  MusicAlbum,
+  MusicArtist,
+  MusicLibraryState,
+  MusicLikedSong,
+} from '../types/calendar';
+
+interface MusicViewProps {
+  createAlbumSignal: number;
+  onScheduleListen: (preset: { title: string; description: string }) => void;
+  onCreateListenTask: (preset: {
+    title: string;
+    description: string;
+    labels?: string[];
+  }) => void;
+}
+
+type MusicFilterTab = 'albums' | 'ouvi' | 'para-ouvir';
+type EditorKind = 'album' | 'artist';
+
+function getTodayDdMmYyyy(): string {
+  const d = new Date();
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = String(d.getFullYear());
+  return `${dd}/${mm}/${yyyy}`;
+}
+
+function ddMmYyyyToIso(val: string): string {
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(val.trim());
+  if (!m) return '';
+  return `${m[3]}-${m[2]}-${m[1]}`;
+}
+
+function isoToDdMmYyyy(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
+  if (!m) return '';
+  return `${m[3]}/${m[2]}/${m[1]}`;
+}
+
+function buildAlbumPreview(
+  date: string,
+  artistName: string,
+  likedSongs: MusicLikedSong[]
+): string {
+  const cleanArtist = artistName.trim() || 'Artist Name';
+  const cleanDate = date.trim() || getTodayDdMmYyyy();
+  const lines = [cleanDate, `[[${cleanArtist}]]`, '', 'Liked Songs:'];
+  const validSongs = likedSongs.filter((s) => s.title.trim().length > 0);
+  if (validSongs.length === 0) {
+    lines.push('- ');
+  } else {
+    for (const song of validSongs) {
+      const clean = song.title.trim();
+      lines.push(song.wikilink ? `- [[${clean}]]` : `- ${clean}`);
+    }
+  }
+  return lines.join('\n');
+}
+
+function buildArtistPreview(albums: string[]): string {
+  const valid = albums.map((a) => a.trim()).filter(Boolean);
+  const lines = valid.map((a) => `- [[${a}]]`);
+  lines.push('- ');
+  return lines.join('\n');
+}
+
+export function MusicView({
+  createAlbumSignal,
+  onScheduleListen,
+  onCreateListenTask,
+}: MusicViewProps) {
+  const { searchQuery } = useCalendar();
+
+  const [library, setLibrary] = useState<MusicLibraryState | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
+
+  const [vaultPathInput, setVaultPathInput] = useState('');
+  const [activeTab, setActiveTab] = useState<MusicFilterTab>('albums');
+  const [localSearch, setLocalSearch] = useState('');
+
+  // Editor state
+  const [editorKind, setEditorKind] = useState<EditorKind>('album');
+
+  // Album editor fields
+  const [originalAlbumTitle, setOriginalAlbumTitle] = useState<string | undefined>(
+    undefined
+  );
+  const [albumTitle, setAlbumTitle] = useState('');
+  const [albumArtist, setAlbumArtist] = useState('');
+  const [albumDate, setAlbumDate] = useState(() => getTodayDdMmYyyy());
+  const [likedSongs, setLikedSongs] = useState<MusicLikedSong[]>([]);
+  const [newSongInput, setNewSongInput] = useState('');
+  const [newSongWikilink, setNewSongWikilink] = useState(false);
+  const [bulkPasteOpen, setBulkPasteOpen] = useState(false);
+  const [bulkPasteText, setBulkPasteText] = useState('');
+
+  // Artist editor fields
+  const [artistName, setArtistName] = useState('');
+  const [artistStatus, setArtistStatus] = useState<'ouvi' | 'para-ouvir'>('para-ouvir');
+  const [artistAlbums, setArtistAlbums] = useState<string[]>([]);
+  const [newArtistAlbum, setNewArtistAlbum] = useState('');
+
+  const loadLibrary = useCallback(async () => {
+    setLoading(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch('/api/music');
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || 'Failed to read Music folder');
+      }
+      setLibrary(data as MusicLibraryState);
+      setVaultPathInput(data.vaultPath || '');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to load Music folder');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadLibrary();
+  }, [loadLibrary]);
+
+  const resetAlbumForm = useCallback((presetArtist = '', presetTitle = '') => {
+    setEditorKind('album');
+    setOriginalAlbumTitle(undefined);
+    setAlbumTitle(presetTitle);
+    setAlbumArtist(presetArtist);
+    setAlbumDate(getTodayDdMmYyyy());
+    setLikedSongs([]);
+    setNewSongInput('');
+    setNewSongWikilink(false);
+    setBulkPasteOpen(false);
+    setBulkPasteText('');
+    setErrorMsg(null);
+  }, []);
+
+  const resetArtistForm = useCallback(
+    (defaultStatus: 'ouvi' | 'para-ouvir' = 'para-ouvir') => {
+      setEditorKind('artist');
+      setArtistName('');
+      setArtistStatus(defaultStatus);
+      setArtistAlbums([]);
+      setNewArtistAlbum('');
+      setErrorMsg(null);
+    },
+    []
+  );
+
+  // Respond when top-bar "New Album" button is clicked
+  useEffect(() => {
+    if (createAlbumSignal > 0) {
+      resetAlbumForm();
+      window.setTimeout(() => {
+        document.getElementById('music-album-title-input')?.focus();
+      }, 20);
+    }
+  }, [createAlbumSignal, resetAlbumForm]);
+
+  const combinedQuery = (localSearch || searchQuery).trim().toLowerCase();
+
+  const stats = useMemo(() => {
+    const artists = library?.artists ?? [];
+    const albums = library?.albums ?? [];
+    return {
+      albums: albums.length,
+      ouvi: artists.filter((a) => a.status === 'ouvi').length,
+      paraOuvir: artists.filter((a) => a.status === 'para-ouvir').length,
+    };
+  }, [library]);
+
+  const filteredAlbums = useMemo(() => {
+    const list = library?.albums ?? [];
+    if (!combinedQuery) return list;
+    return list.filter(
+      (a) =>
+        a.title.toLowerCase().includes(combinedQuery) ||
+        a.artistName.toLowerCase().includes(combinedQuery) ||
+        a.date.toLowerCase().includes(combinedQuery) ||
+        a.likedSongs.some((s) => s.title.toLowerCase().includes(combinedQuery))
+    );
+  }, [library, combinedQuery]);
+
+  const filteredArtists = useMemo(() => {
+    const list = library?.artists ?? [];
+    const byStatus =
+      activeTab === 'ouvi'
+        ? list.filter((a) => a.status === 'ouvi' || a.status === 'unlisted')
+        : list.filter((a) => a.status === 'para-ouvir');
+
+    if (!combinedQuery) return byStatus;
+    return byStatus.filter(
+      (a) =>
+        a.name.toLowerCase().includes(combinedQuery) ||
+        a.albums.some((alb) => alb.toLowerCase().includes(combinedQuery))
+    );
+  }, [library, activeTab, combinedQuery]);
+
+  const allArtistNames = useMemo(
+    () => (library?.artists ?? []).map((a) => a.name),
+    [library]
+  );
+
+  function selectAlbumForEdit(album: MusicAlbum) {
+    setEditorKind('album');
+    setOriginalAlbumTitle(album.hasFile ? album.title : undefined);
+    setAlbumTitle(album.title);
+    setAlbumArtist(album.artistName || '');
+    setAlbumDate(album.date || getTodayDdMmYyyy());
+    setLikedSongs(album.likedSongs.length > 0 ? [...album.likedSongs] : []);
+    setNewSongInput('');
+    setBulkPasteOpen(false);
+    setErrorMsg(null);
+  }
+
+  function selectArtistForEdit(artist: MusicArtist) {
+    setEditorKind('artist');
+    setArtistName(artist.name);
+    setArtistStatus(artist.status === 'para-ouvir' ? 'para-ouvir' : 'ouvi');
+    setArtistAlbums([...artist.albums]);
+    setNewArtistAlbum('');
+    setErrorMsg(null);
+  }
+
+  async function handleSaveVaultPath(e: FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setErrorMsg(null);
+    setStatusNotice(null);
+    try {
+      const res = await fetch('/api/music/config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ vaultPath: vaultPathInput }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || 'Could not update Music folder path');
+      }
+      setLibrary(data as MusicLibraryState);
+      setVaultPathInput(data.vaultPath || vaultPathInput);
+      setStatusNotice('Music folder path updated');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to save folder path');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleInitializeFolders() {
+    setSaving(true);
+    setErrorMsg(null);
+    setStatusNotice(null);
+    try {
+      const res = await fetch('/api/music/init', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ vaultPath: vaultPathInput }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || 'Could not initialize Music folders');
+      }
+      setLibrary(data as MusicLibraryState);
+      setStatusNotice('Created Obsidian Music index files and subfolders');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to initialize folder');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function addLikedSong() {
+    const clean = newSongInput.trim();
+    if (!clean) return;
+    setLikedSongs((prev) => [...prev, { title: clean, wikilink: newSongWikilink }]);
+    setNewSongInput('');
+  }
+
+  function applyBulkPasteSongs() {
+    const lines = bulkPasteText
+      .split(/\r?\n/)
+      .map((l) => l.replace(/^\s*[-*]\s*/, '').trim())
+      .filter(Boolean);
+
+    if (lines.length === 0) {
+      setBulkPasteOpen(false);
+      return;
+    }
+
+    const parsed: MusicLikedSong[] = lines.map((line) => {
+      const wiki = /^\[\[(.+?)\]\]$/.exec(line);
+      if (wiki) {
+        return { title: wiki[1].trim(), wikilink: true };
+      }
+      return { title: line, wikilink: false };
+    });
+
+    setLikedSongs((prev) => [...prev, ...parsed]);
+    setBulkPasteText('');
+    setBulkPasteOpen(false);
+  }
+
+  async function handleSaveAlbum(e: FormEvent) {
+    e.preventDefault();
+    if (!albumTitle.trim() || !albumArtist.trim()) {
+      setErrorMsg('Album title and Artist name are required.');
+      return;
+    }
+    setSaving(true);
+    setErrorMsg(null);
+    setStatusNotice(null);
+    try {
+      const res = await fetch('/api/music/albums', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: albumTitle.trim(),
+          originalTitle: originalAlbumTitle,
+          artistName: albumArtist.trim(),
+          date: albumDate.trim() || getTodayDdMmYyyy(),
+          likedSongs: likedSongs.filter((s) => s.title.trim().length > 0),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || 'Could not write album markdown');
+      }
+      setLibrary(data as MusicLibraryState);
+      setOriginalAlbumTitle(albumTitle.trim());
+      setStatusNotice(
+        `Saved "${albumTitle.trim()}" and cross-linked ${albumArtist.trim()}`
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to save album');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleSaveArtist(e: FormEvent) {
+    e.preventDefault();
+    if (!artistName.trim()) {
+      setErrorMsg('Artist name is required.');
+      return;
+    }
+    setSaving(true);
+    setErrorMsg(null);
+    setStatusNotice(null);
+    try {
+      const res = await fetch('/api/music/artists', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: artistName.trim(),
+          status: artistStatus,
+          albums: artistAlbums.map((a) => a.trim()).filter(Boolean),
+          createFile: artistAlbums.length > 0 || artistStatus === 'ouvi',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || 'Could not write artist markdown');
+      }
+      setLibrary(data as MusicLibraryState);
+      setStatusNotice(
+        `Saved "${artistName.trim()}" under ${
+          artistStatus === 'ouvi' ? 'Ouvi' : 'Para Ouvir'
+        }`
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to save artist');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handlePromoteToOuvi(artist: MusicArtist) {
+    setSaving(true);
+    setErrorMsg(null);
+    setStatusNotice(null);
+    try {
+      const res = await fetch('/api/music/artists', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: artist.name,
+          status: 'ouvi',
+          albums: artist.albums,
+          createFile: true,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || 'Unable to move artist');
+      }
+      setLibrary(data as MusicLibraryState);
+      setStatusNotice(`Moved "${artist.name}" to Ouvi`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to move artist');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const albumPreviewText = useMemo(
+    () => buildAlbumPreview(albumDate, albumArtist, likedSongs),
+    [albumDate, albumArtist, likedSongs]
+  );
+
+  const artistPreviewText = useMemo(
+    () => buildArtistPreview(artistAlbums),
+    [artistAlbums]
+  );
+
+  return (
+    <div className="h-full flex flex-col bg-[#090D16] overflow-hidden">
+      {/* Vault Path Configuration Bar */}
+      <div className="shrink-0 px-6 py-3.5 border-b border-white/[0.08] bg-[#0D1320] flex flex-wrap items-center justify-between gap-3">
+        <form
+          onSubmit={handleSaveVaultPath}
+          className="flex-1 min-w-[280px] flex items-center gap-2"
+        >
+          <div className="flex items-center gap-2 text-xs text-slate-400 shrink-0">
+            {library?.exists ? (
+              <FolderCheck size={15} className="text-emerald-400" />
+            ) : (
+              <FolderOpen size={15} className="text-amber-400" />
+            )}
+            <span className="font-medium text-slate-300">Obsidian Folder</span>
+          </div>
+
+          <input
+            type="text"
+            value={vaultPathInput}
+            onChange={(e) => setVaultPathInput(e.target.value)}
+            placeholder="C:\Users\Gdrtu\Documents\Obsidian\Life\Life Long Goals\Música"
+            aria-label="Obsidian Music folder path"
+            className="flex-1 min-w-0 h-8 px-3 rounded-md bg-[#090D16] border border-white/[0.1] font-mono-tabular text-xs text-slate-200 focus:outline-none focus:border-blue-500"
+          />
+
+          <button
+            type="submit"
+            disabled={saving}
+            className="h-8 px-3 rounded-md bg-[#141C2B] hover:bg-[#1C273C] border border-white/[0.08] text-xs font-medium text-slate-200 transition-colors whitespace-nowrap shrink-0"
+          >
+            Set Folder
+          </button>
+
+          <button
+            type="button"
+            onClick={() => loadLibrary()}
+            disabled={loading}
+            aria-label="Reload Music folder"
+            className="h-8 w-8 flex items-center justify-center rounded-md bg-[#141C2B] hover:bg-[#1C273C] border border-white/[0.08] text-slate-300 hover:text-white transition-colors shrink-0"
+          >
+            <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
+          </button>
+        </form>
+
+        <div className="font-mono-tabular text-xs text-slate-400 flex items-center gap-2 shrink-0">
+          <span>{stats.albums} Albums</span>
+          <span aria-hidden="true">·</span>
+          <span>{stats.ouvi} Ouvi</span>
+          <span aria-hidden="true">·</span>
+          <span>{stats.paraOuvir} Para Ouvir</span>
+        </div>
+      </div>
+
+      {/* Vault Connection Notice / Folder Initialization */}
+      {library && !library.exists && (
+        <div className="shrink-0 mx-6 mt-4 p-4 rounded-xl bg-[#111827] border border-amber-500/30 flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-1 min-w-0">
+            <p className="text-xs font-semibold text-amber-200">
+              Obsidian Music folder not accessible on this host
+            </p>
+            <p className="text-xs text-slate-400">
+              {library.error ||
+                'Verify the Windows folder path above, or create the folder structure in your target path.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={handleInitializeFolders}
+            className="px-3.5 py-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-xs font-semibold text-amber-200 transition-colors whitespace-nowrap shrink-0"
+          >
+            Initialize Folder Structure
+          </button>
+        </div>
+      )}
+
+      {/* Alerts */}
+      {(errorMsg || statusNotice) && (
+        <div className="shrink-0 px-6 pt-3">
+          {errorMsg ? (
+            <div className="px-3.5 py-2 rounded-lg bg-rose-500/15 border border-rose-400/35 text-xs text-rose-200">
+              {errorMsg}
+            </div>
+          ) : (
+            <div className="px-3.5 py-2 rounded-lg bg-emerald-500/15 border border-emerald-400/35 text-xs text-emerald-200">
+              {statusNotice}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Main Split Body */}
+      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-5 p-6 overflow-hidden">
+        {/* Left: Obsidian Library Browser */}
+        <section className="lg:col-span-5 flex flex-col min-h-0 rounded-xl bg-[#0D1320] border border-white/[0.08] overflow-hidden">
+          <div className="shrink-0 p-3.5 border-b border-white/[0.08] space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div
+                role="tablist"
+                aria-label="Music sections"
+                className="flex items-center p-0.5 rounded-lg bg-[#090D16] border border-white/[0.08]"
+              >
+                {(
+                  [
+                    { id: 'albums', label: 'Álbuns' },
+                    { id: 'ouvi', label: 'Ouvi' },
+                    { id: 'para-ouvir', label: 'Para Ouvir' },
+                  ] as { id: MusicFilterTab; label: string }[]
+                ).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === t.id}
+                    onClick={() => setActiveTab(t.id)}
+                    className={`px-3 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                      activeTab === t.id
+                        ? 'bg-blue-600 text-white'
+                        : 'text-slate-400 hover:text-slate-100'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => resetAlbumForm()}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white whitespace-nowrap shrink-0"
+                >
+                  <Plus size={12} />
+                  <span>Album</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    resetArtistForm(
+                      activeTab === 'para-ouvir' ? 'para-ouvir' : 'ouvi'
+                    )
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#141C2B] hover:bg-[#1C273C] border border-white/[0.08] text-xs font-medium text-slate-200 whitespace-nowrap shrink-0"
+                >
+                  <UserPlus size={12} />
+                  <span>Artist</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="relative">
+              <Search
+                size={13}
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none"
+              />
+              <input
+                type="search"
+                value={localSearch}
+                onChange={(e) => setLocalSearch(e.target.value)}
+                placeholder="Filter albums, artists, or liked songs..."
+                className="w-full h-8 pl-8 pr-3 rounded-lg bg-[#090D16] border border-white/[0.08] text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
+              />
+            </div>
+          </div>
+
+          <div className="flex-1 overflow-y-auto divide-y divide-white/[0.05]">
+            {loading ? (
+              <div className="p-4 space-y-2.5">
+                {Array.from({ length: 6 }, (_, i) => (
+                  <div
+                    key={i}
+                    className="h-12 rounded-lg bg-[#141C2B]/70 animate-pulse"
+                  />
+                ))}
+              </div>
+            ) : activeTab === 'albums' ? (
+              filteredAlbums.length === 0 ? (
+                <div className="p-8 text-center space-y-2">
+                  <p className="text-xs text-slate-400">
+                    No matching albums found.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => resetAlbumForm()}
+                    className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white"
+                  >
+                    Create First Album Note
+                  </button>
+                </div>
+              ) : (
+                filteredAlbums.map((album) => {
+                  const selected =
+                    editorKind === 'album' &&
+                    albumTitle.trim().toLowerCase() === album.title.toLowerCase();
+                  return (
+                    <div
+                      key={album.id}
+                      className={`group px-4 py-3 flex items-center justify-between gap-3 transition-colors ${
+                        selected ? 'bg-blue-500/10' : 'hover:bg-white/[0.03]'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => selectAlbumForEdit(album)}
+                        className="flex-1 min-w-0 text-left"
+                      >
+                        <div className="text-sm font-medium text-slate-100 truncate">
+                          {album.title}
+                        </div>
+                        <div className="text-xs text-slate-400 flex items-center gap-1.5 truncate mt-0.5 font-mono-tabular">
+                          <span>{album.date || 'No date'}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-sans text-slate-300 truncate">
+                            {album.artistName || 'Unassigned artist'}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            {album.hasFile
+                              ? `${album.likedSongs.length} liked`
+                              : 'Index only'}
+                          </span>
+                        </div>
+                      </button>
+
+                      <div className="flex items-center gap-1 shrink-0 opacity-85 group-hover:opacity-100">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onScheduleListen({
+                              title: `Listen: ${album.title}`,
+                              description: album.artistName
+                                ? `Album by ${album.artistName}`
+                                : 'Obsidian Music listening session',
+                            })
+                          }
+                          title="Schedule listening session on Calendar"
+                          aria-label={`Schedule ${album.title}`}
+                          className="p-1.5 rounded-md text-slate-400 hover:text-blue-300 hover:bg-blue-500/15 transition-colors"
+                        >
+                          <CalendarPlus size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onCreateListenTask({
+                              title: `Listen to ${album.title}`,
+                              description: album.artistName
+                                ? `Obsidian album by [[${album.artistName}]]`
+                                : 'Obsidian Music album',
+                              labels: ['Music'],
+                            })
+                          }
+                          title="Add listening task to To-Do"
+                          aria-label={`Add task for ${album.title}`}
+                          className="p-1.5 rounded-md text-slate-400 hover:text-emerald-300 hover:bg-emerald-500/15 transition-colors"
+                        >
+                          <CheckSquare size={14} />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )
+            ) : filteredArtists.length === 0 ? (
+              <div className="p-8 text-center space-y-2">
+                <p className="text-xs text-slate-400">
+                  No artists found in this list.
+                </p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    resetArtistForm(
+                      activeTab === 'para-ouvir' ? 'para-ouvir' : 'ouvi'
+                    )
+                  }
+                  className="px-3 py-1.5 rounded-lg bg-[#141C2B] hover:bg-[#1C273C] border border-white/[0.1] text-xs font-semibold text-slate-200"
+                >
+                  Add Artist
+                </button>
+              </div>
+            ) : (
+              filteredArtists.map((artist) => {
+                const selected =
+                  editorKind === 'artist' &&
+                  artistName.trim().toLowerCase() === artist.name.toLowerCase();
+                return (
+                  <div
+                    key={artist.id}
+                    className={`group px-4 py-3 flex items-center justify-between gap-3 transition-colors ${
+                      selected ? 'bg-blue-500/10' : 'hover:bg-white/[0.03]'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => selectArtistForEdit(artist)}
+                      className="flex-1 min-w-0 text-left"
+                    >
+                      <div className="text-sm font-medium text-slate-100 truncate">
+                        {artist.name}
+                      </div>
+                      <div className="font-mono-tabular text-xs text-slate-400 flex items-center gap-1.5 mt-0.5">
+                        <span>{artist.albums.length} albums</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{artist.hasFile ? 'Note ready' : 'Index link only'}</span>
+                      </div>
+                    </button>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => resetAlbumForm(artist.name, '')}
+                        title="Log new album for this artist"
+                        className="px-2 py-1 rounded text-[11px] font-medium text-blue-300 bg-blue-500/10 hover:bg-blue-500/20 transition-colors whitespace-nowrap"
+                      >
+                        + Album
+                      </button>
+                      {artist.status === 'para-ouvir' && (
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => handlePromoteToOuvi(artist)}
+                          title="Move from Para Ouvir to Ouvi"
+                          className="p-1.5 rounded-md text-slate-400 hover:text-emerald-300 hover:bg-emerald-500/15 transition-colors"
+                        >
+                          <ArrowRight size={14} />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onScheduleListen({
+                            title: `Listen: ${artist.name}`,
+                            description: `Explore artist [[${artist.name}]]`,
+                          })
+                        }
+                        title="Schedule listening session on Calendar"
+                        className="p-1.5 rounded-md text-slate-400 hover:text-blue-300 hover:bg-blue-500/15 transition-colors"
+                      >
+                        <CalendarPlus size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onCreateListenTask({
+                            title: `Listen to ${artist.name}`,
+                            description: `From Obsidian Music (${
+                              artist.status === 'para-ouvir' ? 'Para Ouvir' : 'Ouvi'
+                            })`,
+                            labels: ['Music'],
+                          })
+                        }
+                        title="Create listening task"
+                        className="p-1.5 rounded-md text-slate-400 hover:text-emerald-300 hover:bg-emerald-500/15 transition-colors"
+                      >
+                        <CheckSquare size={14} />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </section>
+
+        {/* Right: Template Builder & Live Markdown Preview */}
+        <section className="lg:col-span-7 flex flex-col min-h-0 rounded-xl bg-[#0D1320] border border-white/[0.08] overflow-hidden">
+          <div className="shrink-0 px-5 py-3.5 border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <div
+                role="tablist"
+                aria-label="Template mode"
+                className="flex items-center p-0.5 rounded-lg bg-[#090D16] border border-white/[0.08]"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={editorKind === 'album'}
+                  onClick={() => setEditorKind('album')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                    editorKind === 'album'
+                      ? 'bg-blue-600 text-white'
+                      : 'text-slate-400 hover:text-slate-100'
+                  }`}
+                >
+                  <Disc3 size={13} />
+                  <span>Album Template</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={editorKind === 'artist'}
+                  onClick={() => setEditorKind('artist')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                    editorKind === 'artist'
+                      ? 'bg-blue-600 text-white'
+                      : 'text-slate-400 hover:text-slate-100'
+                  }`}
+                >
+                  <Users size={13} />
+                  <span>Artist Template</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {editorKind === 'album' && albumTitle.trim() && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onScheduleListen({
+                        title: `Listen: ${albumTitle.trim()}`,
+                        description: albumArtist.trim()
+                          ? `Album by ${albumArtist.trim()}`
+                          : '',
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#141C2B] hover:bg-[#1C273C] border border-white/[0.08] text-xs text-slate-200 whitespace-nowrap shrink-0"
+                  >
+                    <CalendarPlus size={13} />
+                    <span>Schedule Listen</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onCreateListenTask({
+                        title: `Listen to ${albumTitle.trim()}`,
+                        description: albumArtist.trim()
+                          ? `Artist: [[${albumArtist.trim()}]]`
+                          : '',
+                        labels: ['Music'],
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#141C2B] hover:bg-[#1C273C] border border-white/[0.08] text-xs text-slate-200 whitespace-nowrap shrink-0"
+                  >
+                    <CheckSquare size={13} />
+                    <span>Add Task</span>
+                  </button>
+                </>
+              )}
+              {editorKind === 'artist' && artistName.trim() && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onScheduleListen({
+                        title: `Listen: ${artistName.trim()}`,
+                        description: `Obsidian Artist (${
+                          artistStatus === 'para-ouvir' ? 'Para Ouvir' : 'Ouvi'
+                        })`,
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#141C2B] hover:bg-[#1C273C] border border-white/[0.08] text-xs text-slate-200 whitespace-nowrap shrink-0"
+                  >
+                    <CalendarPlus size={13} />
+                    <span>Schedule Listen</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onCreateListenTask({
+                        title: `Listen to ${artistName.trim()}`,
+                        description: `Obsidian Artist (${
+                          artistStatus === 'para-ouvir' ? 'Para Ouvir' : 'Ouvi'
+                        })`,
+                        labels: ['Music'],
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#141C2B] hover:bg-[#1C273C] border border-white/[0.08] text-xs text-slate-200 whitespace-nowrap shrink-0"
+                  >
+                    <CheckSquare size={13} />
+                    <span>Add Task</span>
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-5">
+            {editorKind === 'album' ? (
+              <form onSubmit={handleSaveAlbum} className="space-y-5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label
+                      htmlFor="music-album-title-input"
+                      className="block text-xs font-medium text-slate-300 mb-1.5"
+                    >
+                      Album Title
+                    </label>
+                    <input
+                      id="music-album-title-input"
+                      type="text"
+                      maxLength={140}
+                      value={albumTitle}
+                      onChange={(e) => setAlbumTitle(e.target.value)}
+                      placeholder="Don't Push Me Around"
+                      className="w-full h-10 px-3 rounded-lg bg-[#090D16] border border-white/[0.1] text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="music-album-artist-input"
+                      className="block text-xs font-medium text-slate-300 mb-1.5"
+                    >
+                      Artist
+                    </label>
+                    <input
+                      id="music-album-artist-input"
+                      type="text"
+                      list="tempo-music-artist-suggestions"
+                      maxLength={140}
+                      value={albumArtist}
+                      onChange={(e) => setAlbumArtist(e.target.value)}
+                      placeholder="The Zeros"
+                      className="w-full h-10 px-3 rounded-lg bg-[#090D16] border border-white/[0.1] text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
+                    />
+                    <datalist id="tempo-music-artist-suggestions">
+                      {allArtistNames.map((name) => (
+                        <option key={name} value={name} />
+                      ))}
+                    </datalist>
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="music-album-date-input"
+                    className="block text-xs font-medium text-slate-300 mb-1.5"
+                  >
+                    Date (DD/MM/YYYY)
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      id="music-album-date-input"
+                      type="text"
+                      maxLength={10}
+                      value={albumDate}
+                      onChange={(e) => setAlbumDate(e.target.value)}
+                      placeholder="18/08/2026"
+                      className="w-36 h-9 px-3 rounded-lg bg-[#090D16] border border-white/[0.1] font-mono-tabular text-xs text-slate-100 focus:outline-none focus:border-blue-500"
+                    />
+                    <input
+                      type="date"
+                      aria-label="Pick album date"
+                      value={ddMmYyyyToIso(albumDate)}
+                      onChange={(e) => {
+                        const formatted = isoToDdMmYyyy(e.target.value);
+                        if (formatted) setAlbumDate(formatted);
+                      }}
+                      className="h-9 px-2.5 rounded-lg bg-[#090D16] border border-white/[0.1] font-mono-tabular text-xs text-slate-200 [color-scheme:dark]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setAlbumDate(getTodayDdMmYyyy())}
+                      className="h-9 px-3 rounded-lg bg-[#141C2B] hover:bg-[#1C273C] border border-white/[0.08] text-xs text-slate-200"
+                    >
+                      Today
+                    </button>
+                  </div>
+                </div>
+
+                {/* Liked Songs Section */}
+                <div className="p-4 rounded-xl bg-[#090D16] border border-white/[0.08] space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-medium text-slate-200">
+                      <ListMusic size={14} className="text-blue-400" />
+                      <span>Liked Songs</span>
+                      <span className="font-mono-tabular text-slate-500">
+                        · {likedSongs.length} tracks
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setBulkPasteOpen((v) => !v)}
+                      className="text-xs text-blue-400 hover:text-blue-300 font-medium"
+                    >
+                      {bulkPasteOpen ? 'Close Paste' : 'Paste Tracklist'}
+                    </button>
+                  </div>
+
+                  {bulkPasteOpen && (
+                    <div className="space-y-2 p-3 rounded-lg bg-[#111827] border border-white/[0.08]">
+                      <textarea
+                        rows={4}
+                        value={bulkPasteText}
+                        onChange={(e) => setBulkPasteText(e.target.value)}
+                        placeholder={'Paste one song per line (e.g.\nBorn To Lose\n[[Don\'t Push Me Around]])'}
+                        className="w-full p-2.5 rounded-md bg-[#090D16] border border-white/[0.08] text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
+                      />
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={applyBulkPasteSongs}
+                          className="px-3 py-1.5 rounded-md bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white"
+                        >
+                          Append Lines
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {likedSongs.length > 0 && (
+                    <ul className="space-y-1.5">
+                      {likedSongs.map((song, idx) => (
+                        <li key={idx} className="flex items-center gap-2">
+                          <span className="font-mono-tabular text-[11px] text-slate-500 w-5 text-right shrink-0">
+                            {idx + 1}.
+                          </span>
+                          <input
+                            type="text"
+                            value={song.title}
+                            onChange={(e) =>
+                              setLikedSongs((prev) =>
+                                prev.map((s, i) =>
+                                  i === idx ? { ...s, title: e.target.value } : s
+                                )
+                              )
+                            }
+                            className="flex-1 h-8 px-2.5 rounded-md bg-[#111827] border border-white/[0.08] text-xs text-slate-100 focus:outline-none focus:border-blue-500"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setLikedSongs((prev) =>
+                                prev.map((s, i) =>
+                                  i === idx ? { ...s, wikilink: !s.wikilink } : s
+                                )
+                              )
+                            }
+                            title="Toggle [[wikilink]] brackets for this song"
+                            className={`h-8 px-2 rounded-md border font-mono-tabular text-[11px] transition-colors shrink-0 ${
+                              song.wikilink
+                                ? 'bg-blue-500/20 border-blue-400/40 text-blue-200'
+                                : 'bg-[#111827] border-white/[0.08] text-slate-400 hover:text-slate-200'
+                            }`}
+                          >
+                            [[ ]]
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setLikedSongs((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            aria-label="Remove song"
+                            className="p-1.5 text-slate-500 hover:text-rose-300 shrink-0"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+
+                  <div className="flex items-center gap-2 pt-1">
+                    <input
+                      type="text"
+                      value={newSongInput}
+                      onChange={(e) => setNewSongInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          addLikedSong();
+                        }
+                      }}
+                      placeholder="Add liked song..."
+                      className="flex-1 h-8 px-2.5 rounded-md bg-[#111827] border border-white/[0.08] text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setNewSongWikilink((v) => !v)}
+                      title="Wrap next song in [[brackets]]"
+                      className={`h-8 px-2 rounded-md border font-mono-tabular text-[11px] shrink-0 ${
+                        newSongWikilink
+                          ? 'bg-blue-500/20 border-blue-400/40 text-blue-200'
+                          : 'bg-[#111827] border-white/[0.08] text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      [[ ]]
+                    </button>
+                    <button
+                      type="button"
+                      onClick={addLikedSong}
+                      className="h-8 px-3 rounded-md bg-[#141C2B] hover:bg-[#1C273C] border border-white/[0.08] text-xs font-medium text-slate-200 inline-flex items-center gap-1 shrink-0"
+                    >
+                      <Plus size={12} />
+                      <span>Add</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Live Markdown Preview + Auto-link summary */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="p-3.5 rounded-xl bg-[#090D16] border border-white/[0.08] space-y-2">
+                    <div className="text-xs font-medium text-slate-300">
+                      Markdown Preview ({albumTitle.trim() || 'Album'}.md)
+                    </div>
+                    <pre className="font-mono-tabular text-xs text-slate-300 whitespace-pre-wrap leading-relaxed">
+                      {albumPreviewText}
+                    </pre>
+                  </div>
+
+                  <div className="p-3.5 rounded-xl bg-[#090D16] border border-white/[0.08] space-y-2">
+                    <div className="flex items-center gap-1.5 text-xs font-medium text-slate-300">
+                      <Link2 size={13} className="text-blue-400" />
+                      <span>Auto-Linked Obsidian Updates</span>
+                    </div>
+                    <ul className="space-y-1.5 text-xs text-slate-400 font-mono-tabular">
+                      <li>1. Álbuns/{albumTitle.trim() || '<Album>'}.md</li>
+                      <li>2. Álbuns.md → - [[{albumTitle.trim() || '<Album>'}]]</li>
+                      <li>
+                        3. Artistas/{albumArtist.trim() || '<Artist>'}.md → - [[
+                        {albumTitle.trim() || '<Album>'}]]
+                      </li>
+                      <li>
+                        4. Artistas.md (### Ouvi) → - [[
+                        {albumArtist.trim() || '<Artist>'}]]
+                      </li>
+                    </ul>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-white/[0.08]">
+                  <button
+                    type="button"
+                    onClick={() => resetAlbumForm()}
+                    className="px-4 py-2 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-white/[0.06]"
+                  >
+                    Clear Form
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={saving || !library?.exists}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-xs font-semibold text-white transition-colors"
+                  >
+                    <Save size={14} />
+                    <span>{saving ? 'Writing Markdown...' : 'Save Album & Cross-Link'}</span>
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <form onSubmit={handleSaveArtist} className="space-y-5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label
+                      htmlFor="music-artist-name-input"
+                      className="block text-xs font-medium text-slate-300 mb-1.5"
+                    >
+                      Artist Name
+                    </label>
+                    <input
+                      id="music-artist-name-input"
+                      type="text"
+                      maxLength={140}
+                      value={artistName}
+                      onChange={(e) => setArtistName(e.target.value)}
+                      placeholder="Bea Miller"
+                      className="w-full h-10 px-3 rounded-lg bg-[#090D16] border border-white/[0.1] text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                      Section in Artistas.md
+                    </label>
+                    <div className="flex items-center p-1 rounded-lg bg-[#090D16] border border-white/[0.1] h-10">
+                      <button
+                        type="button"
+                        onClick={() => setArtistStatus('ouvi')}
+                        className={`flex-1 h-full rounded-md text-xs font-medium transition-colors ${
+                          artistStatus === 'ouvi'
+                            ? 'bg-blue-600 text-white'
+                            : 'text-slate-400 hover:text-slate-100'
+                        }`}
+                      >
+                        ### Ouvi
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setArtistStatus('para-ouvir')}
+                        className={`flex-1 h-full rounded-md text-xs font-medium transition-colors ${
+                          artistStatus === 'para-ouvir'
+                            ? 'bg-blue-600 text-white'
+                            : 'text-slate-400 hover:text-slate-100'
+                        }`}
+                      >
+                        ### Para Ouvir
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="p-4 rounded-xl bg-[#090D16] border border-white/[0.08] space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-slate-200">
+                      Albums in Artistas/{artistName.trim() || '<Artist>'}.md
+                    </span>
+                    <span className="font-mono-tabular text-xs text-slate-500">
+                      {artistAlbums.length} linked
+                    </span>
+                  </div>
+
+                  {artistAlbums.length > 0 && (
+                    <ul className="space-y-1.5">
+                      {artistAlbums.map((alb, idx) => (
+                        <li key={idx} className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            value={alb}
+                            onChange={(e) =>
+                              setArtistAlbums((prev) =>
+                                prev.map((x, i) => (i === idx ? e.target.value : x))
+                              )
+                            }
+                            className="flex-1 h-8 px-2.5 rounded-md bg-[#111827] border border-white/[0.08] text-xs text-slate-100"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const existingAlbum = library?.albums.find(
+                                (item) =>
+                                  item.title.toLowerCase() === alb.trim().toLowerCase()
+                              );
+                              if (existingAlbum) {
+                                selectAlbumForEdit(existingAlbum);
+                              } else {
+                                resetAlbumForm(artistName.trim(), alb.trim());
+                              }
+                            }}
+                            className="h-8 px-2.5 rounded-md bg-[#141C2B] hover:bg-[#1C273C] border border-white/[0.08] text-[11px] text-blue-300 shrink-0"
+                          >
+                            Edit Album
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setArtistAlbums((prev) =>
+                                prev.filter((_, i) => i !== idx)
+                              )
+                            }
+                            aria-label="Remove album link"
+                            className="p-1.5 text-slate-500 hover:text-rose-300 shrink-0"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={newArtistAlbum}
+                      onChange={(e) => setNewArtistAlbum(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          const clean = newArtistAlbum.trim();
+                          if (clean) {
+                            setArtistAlbums((prev) => [...prev, clean]);
+                            setNewArtistAlbum('');
+                          }
+                        }
+                      }}
+                      placeholder="Add [[Album]] link..."
+                      className="flex-1 h-8 px-2.5 rounded-md bg-[#111827] border border-white/[0.08] text-xs text-slate-100 placeholder:text-slate-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const clean = newArtistAlbum.trim();
+                        if (clean) {
+                          setArtistAlbums((prev) => [...prev, clean]);
+                          setNewArtistAlbum('');
+                        }
+                      }}
+                      className="h-8 px-3 rounded-md bg-[#141C2B] hover:bg-[#1C273C] border border-white/[0.08] text-xs font-medium text-slate-200 inline-flex items-center gap-1"
+                    >
+                      <Plus size={12} />
+                      <span>Add</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-[#090D16] border border-white/[0.08] space-y-2">
+                  <div className="text-xs font-medium text-slate-300">
+                    Markdown Preview ({artistName.trim() || 'Artist'}.md)
+                  </div>
+                  <pre className="font-mono-tabular text-xs text-slate-300 whitespace-pre-wrap leading-relaxed">
+                    {artistPreviewText}
+                  </pre>
+                </div>
+
+                <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-white/[0.08]">
+                  <button
+                    type="button"
+                    onClick={() => resetArtistForm()}
+                    className="px-4 py-2 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-white/[0.06]"
+                  >
+                    Clear Form
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={saving || !library?.exists}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-xs font-semibold text-white transition-colors"
+                  >
+                    <Save size={14} />
+                    <span>{saving ? 'Saving...' : 'Save Artist'}</span>
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}

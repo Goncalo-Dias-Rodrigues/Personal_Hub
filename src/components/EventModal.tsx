@@ -1,11 +1,12 @@
-import { Clock, MapPin, Repeat, Trash2, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Check, CheckSquare, Clock, Link2, MapPin, Repeat, Trash2, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useCalendar } from '../context/CalendarContext';
 import type { EventDraftInput } from '../context/CalendarContext';
 import type {
   CalendarEvent,
   RecurrenceFrequency,
+  TaskItem,
 } from '../types/calendar';
 import { CATEGORY_COLORS } from '../utils/categoryColors';
 import {
@@ -21,15 +22,30 @@ export interface EventModalState {
   initialStartMinutes: number;
   initialEndMinutes: number;
   initialIsAllDay?: boolean;
+  initialTitle?: string;
+  initialDescription?: string;
 }
 
 interface EventModalProps {
   state: EventModalState | null;
   onClose: () => void;
+  onOpenLinkedTask?: (task: TaskItem) => void;
 }
 
-export function EventModal({ state, onClose }: EventModalProps) {
-  const { categories, createEvent, updateEvent, deleteEvent } = useCalendar();
+export function EventModal({
+  state,
+  onClose,
+  onOpenLinkedTask,
+}: EventModalProps) {
+  const {
+    categories,
+    tasks,
+    createEvent,
+    updateEvent,
+    deleteEvent,
+    createTask,
+    updateTask,
+  } = useCalendar();
 
   const [title, setTitle] = useState('');
   const [date, setDate] = useState('');
@@ -39,6 +55,7 @@ export function EventModal({ state, onClose }: EventModalProps) {
   const [categoryId, setCategoryId] = useState('');
   const [location, setLocation] = useState('');
   const [description, setDescription] = useState('');
+  const [linkedTaskId, setLinkedTaskId] = useState<string>('');
   const [frequency, setFrequency] = useState<RecurrenceFrequency>('none');
   const [interval, setInterval] = useState(1);
   const [endMode, setEndMode] = useState<'never' | 'date' | 'count'>('never');
@@ -65,6 +82,7 @@ export function EventModal({ state, onClose }: EventModalProps) {
       setCategoryId(ev.categoryId);
       setLocation(ev.location || '');
       setDescription(ev.description || '');
+      setLinkedTaskId(ev.linkedTaskId || '');
       setFrequency(ev.recurrence.frequency);
       setInterval(ev.recurrence.interval || 1);
       if (ev.recurrence.endDate) {
@@ -78,7 +96,7 @@ export function EventModal({ state, onClose }: EventModalProps) {
         setEndDate('');
       }
     } else {
-      setTitle('');
+      setTitle(state.initialTitle ?? '');
       setDate(state.initialDate);
       setIsAllDay(Boolean(state.initialIsAllDay));
       setStartTime(minutesToTimeInput(state.initialStartMinutes));
@@ -89,7 +107,8 @@ export function EventModal({ state, onClose }: EventModalProps) {
       );
       setCategoryId(categories[0]?.id ?? 'cat-focus');
       setLocation('');
-      setDescription('');
+      setDescription(state.initialDescription ?? '');
+      setLinkedTaskId('');
       setFrequency('none');
       setInterval(1);
       setEndMode('never');
@@ -110,13 +129,18 @@ export function EventModal({ state, onClose }: EventModalProps) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [state, onClose]);
 
+  const linkedTask = useMemo(
+    () => tasks.find((t) => t.id === linkedTaskId),
+    [tasks, linkedTaskId]
+  );
+
   if (!state) return null;
 
   const isEditingRecurringMaster =
     state.mode === 'edit' &&
     Boolean(state.event && state.event.recurrence.frequency !== 'none');
 
-  function buildDraft(): EventDraftInput | null {
+  function buildDraft(overrideLinkedTaskId?: string | null): EventDraftInput | null {
     const cleanTitle = title.trim();
     if (!cleanTitle) {
       setFormError('Please enter an event title.');
@@ -136,6 +160,11 @@ export function EventModal({ state, onClose }: EventModalProps) {
       return null;
     }
 
+    const effectiveTaskId =
+      overrideLinkedTaskId !== undefined
+        ? overrideLinkedTaskId
+        : linkedTaskId || null;
+
     return {
       title: cleanTitle,
       description: description.trim(),
@@ -145,6 +174,7 @@ export function EventModal({ state, onClose }: EventModalProps) {
       endMinutes,
       isAllDay,
       categoryId: categoryId || categories[0]?.id || 'cat-focus',
+      linkedTaskId: effectiveTaskId,
       recurrence: {
         frequency,
         interval: Math.max(1, Math.min(52, Number(interval) || 1)),
@@ -213,6 +243,38 @@ export function EventModal({ state, onClose }: EventModalProps) {
     }
   }
 
+  async function handleCreateTaskFromEvent() {
+    const cleanTitle = title.trim();
+    if (!cleanTitle) {
+      setFormError('Enter an event title before creating a task.');
+      return;
+    }
+    const startMins = isAllDay ? 0 : timeInputToMinutes(startTime);
+    const endMins = isAllDay ? 60 : timeInputToMinutes(endTime);
+    const est = Math.max(15, Math.min(480, endMins - startMins));
+    setIsSubmitting(true);
+    try {
+      const created = await createTask({
+        title: cleanTitle,
+        description: description.trim(),
+        categoryId: categoryId || categories[0]?.id,
+        dueDate: date || null,
+        estimatedMinutes: est,
+      });
+      setLinkedTaskId(created.id);
+      if (state?.mode === 'edit' && state.event) {
+        const draft = buildDraft(created.id);
+        if (draft) {
+          await updateEvent(state.event.id, draft, { scope: 'series' });
+        }
+      }
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to create linked task');
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-[2px] p-4"
@@ -274,7 +336,7 @@ export function EventModal({ state, onClose }: EventModalProps) {
                 Entire recurring series
               </button>
             </div>
-            <div className="flex justify-end pt-2">
+            <div className="flex justify-end">
               <button
                 type="button"
                 onClick={() => setScopePrompt(null)}
@@ -285,7 +347,7 @@ export function EventModal({ state, onClose }: EventModalProps) {
             </div>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="p-5 space-y-4 max-h-[80vh] overflow-y-auto">
+          <form onSubmit={handleSubmit} className="p-5 space-y-4 max-h-[82vh] overflow-y-auto">
             {formError && (
               <div className="px-3 py-2 rounded-lg bg-rose-500/15 border border-rose-400/40 text-xs text-rose-200">
                 {formError}
@@ -350,7 +412,6 @@ export function EventModal({ state, onClose }: EventModalProps) {
               </div>
             </div>
 
-            {/* Category visual swatch preview strip */}
             <div className="flex flex-wrap gap-1.5">
               {categories.map((cat) => {
                 const style =
@@ -429,6 +490,97 @@ export function EventModal({ state, onClose }: EventModalProps) {
                     />
                   </div>
                 </div>
+              )}
+            </div>
+
+            {/* Linked To-Do Task */}
+            <div className="p-3 rounded-lg bg-[#0B101B] border border-white/[0.08] space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-medium text-slate-300">
+                  <Link2 size={14} className="text-slate-400" />
+                  <span>Linked Task</span>
+                </div>
+                {!linkedTask && (
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={handleCreateTaskFromEvent}
+                    className="inline-flex items-center gap-1 text-xs text-blue-400 hover:text-blue-300 font-medium"
+                  >
+                    <CheckSquare size={12} />
+                    <span>Create Task from Event</span>
+                  </button>
+                )}
+              </div>
+
+              {linkedTask ? (
+                <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-md bg-[#111827] border border-white/[0.08]">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateTask(linkedTask.id, {
+                          completed: !linkedTask.completed,
+                        })
+                      }
+                      aria-label="Toggle linked task completion"
+                      className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
+                        linkedTask.completed
+                          ? 'bg-emerald-500 border-emerald-500 text-slate-950'
+                          : 'border-slate-500'
+                      }`}
+                    >
+                      {linkedTask.completed && <Check size={11} strokeWidth={2.8} />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (onOpenLinkedTask) {
+                          onClose();
+                          onOpenLinkedTask(linkedTask);
+                        }
+                      }}
+                      className={`text-xs font-medium truncate hover:text-blue-300 ${
+                        linkedTask.completed
+                          ? 'line-through text-slate-500'
+                          : 'text-slate-100'
+                      }`}
+                    >
+                      {linkedTask.title}
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setLinkedTaskId('')}
+                    className="text-[11px] text-slate-400 hover:text-rose-300 shrink-0"
+                  >
+                    Unlink
+                  </button>
+                </div>
+              ) : (
+                <select
+                  aria-label="Link existing task"
+                  value={linkedTaskId}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    setLinkedTaskId(id);
+                    const picked = tasks.find((t) => t.id === id);
+                    if (picked && !title.trim()) {
+                      setTitle(picked.title);
+                      setCategoryId(picked.categoryId);
+                    }
+                  }}
+                  className="w-full h-8 px-2.5 rounded-md bg-[#111827] border border-white/[0.08] text-xs text-slate-200"
+                >
+                  <option value="">No linked task</option>
+                  {tasks
+                    .filter((t) => !t.completed)
+                    .map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.title}
+                      </option>
+                    ))}
+                </select>
               )}
             </div>
 
@@ -528,7 +680,6 @@ export function EventModal({ state, onClose }: EventModalProps) {
               )}
             </div>
 
-            {/* Location & Notes */}
             <div>
               <label
                 htmlFor="event-location-input"
@@ -557,7 +708,7 @@ export function EventModal({ state, onClose }: EventModalProps) {
               </label>
               <textarea
                 id="event-notes-input"
-                rows={3}
+                rows={2}
                 maxLength={2000}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}

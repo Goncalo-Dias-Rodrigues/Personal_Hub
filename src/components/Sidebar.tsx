@@ -1,4 +1,5 @@
 import {
+  Check,
   ChevronLeft,
   ChevronRight,
   Database,
@@ -9,7 +10,7 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useCalendar } from '../context/CalendarContext';
-import type { CalendarCategory } from '../types/calendar';
+import type { CalendarCategory, TaskItem } from '../types/calendar';
 import { CATEGORY_COLORS } from '../utils/categoryColors';
 import {
   addMonths,
@@ -25,6 +26,7 @@ interface SidebarProps {
   onOpenCategoryModal: (category?: CalendarCategory) => void;
   onOpenBackupModal: () => void;
   onSelectEvent: (eventId: string, occurrenceDate: string) => void;
+  onSelectTask: (task: TaskItem) => void;
 }
 
 export function Sidebar({
@@ -32,9 +34,11 @@ export function Sidebar({
   onOpenCategoryModal,
   onOpenBackupModal,
   onSelectEvent,
+  onSelectTask,
 }: SidebarProps) {
   const {
     events,
+    tasks,
     categories,
     anchorDate,
     setAnchorDate,
@@ -43,6 +47,8 @@ export function Sidebar({
     use24h,
     setUse24h,
     toggleCategoryVisibility,
+    updateTask,
+    setWorkspaceMode,
   } = useCalendar();
 
   const [miniMonthAnchor, setMiniMonthAnchor] = useState(anchorDate);
@@ -53,7 +59,6 @@ export function Sidebar({
     [miniMonthAnchor]
   );
 
-  // Sync mini month when anchorDate jumps to another month
   const anchorMonthPrefix = anchorDate.slice(0, 7);
   const miniMonthPrefix = miniMonthAnchor.slice(0, 7);
 
@@ -72,8 +77,13 @@ export function Sidebar({
         set.add(ev.occurrenceDate);
       }
     }
+    for (const t of tasks) {
+      if (!t.completed && t.dueDate && visibleCategoryIds.has(t.categoryId)) {
+        set.add(t.dueDate);
+      }
+    }
     return set;
-  }, [events, miniDays, miniMonthAnchor, visibleCategoryIds]);
+  }, [events, tasks, miniDays, miniMonthAnchor, visibleCategoryIds]);
 
   const selectedDayEvents = useMemo(() => {
     const dayEvents = expandEventsForRange(events, anchorDate, anchorDate);
@@ -89,6 +99,12 @@ export function Sidebar({
     });
   }, [events, anchorDate, searchQuery, visibleCategoryIds]);
 
+  const openPriorityTasks = useMemo(() => {
+    return tasks
+      .filter((t) => !t.completed && visibleCategoryIds.has(t.categoryId))
+      .slice(0, 5);
+  }, [tasks, visibleCategoryIds]);
+
   const categoryMap = useMemo(
     () => new Map(categories.map((c) => [c.id, c])),
     [categories]
@@ -100,7 +116,7 @@ export function Sidebar({
         {/* Search Input */}
         <div>
           <label htmlFor="calendar-search" className="sr-only">
-            Search events
+            Search events and tasks
           </label>
           <div className="relative">
             <Search
@@ -112,7 +128,7 @@ export function Sidebar({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search events..."
+              placeholder="Search events & tasks..."
               className="w-full h-9 pl-8 pr-8 rounded-lg bg-[#141C2B] border border-white/[0.08] text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-blue-500/70 focus:ring-1 focus:ring-blue-500/40 transition-colors"
             />
             {searchQuery && (
@@ -171,7 +187,7 @@ export function Sidebar({
             {miniDays.map((cell) => {
               const isToday = cell.dateKey === todayKey;
               const isSelected = cell.dateKey === anchorDate;
-              const hasEvent = monthEventDateSet.has(cell.dateKey);
+              const hasActivity = monthEventDateSet.has(cell.dateKey);
 
               return (
                 <button
@@ -192,7 +208,7 @@ export function Sidebar({
                   }`}
                 >
                   {cell.dayNumber}
-                  {hasEvent && !isSelected && (
+                  {hasActivity && !isSelected && (
                     <span className="absolute bottom-0.5 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-blue-400" />
                   )}
                 </button>
@@ -277,11 +293,11 @@ export function Sidebar({
 
         <div className="h-px bg-white/[0.07]" />
 
-        {/* Selected Day Agenda Preview */}
+        {/* Selected Day Agenda */}
         <div>
-          <div className="flex items-center justify-between mb-2.5">
+          <div className="flex items-center justify-between mb-2">
             <h2 className="font-display text-xs font-semibold text-slate-300 tracking-wide">
-              {anchorDate === todayKey ? 'Today’s Agenda' : `Agenda · ${anchorDate}`}
+              {anchorDate === todayKey ? 'Today’s Schedule' : `Schedule · ${anchorDate}`}
             </h2>
             <span className="font-mono-tabular text-[11px] text-slate-500">
               {selectedDayEvents.length}
@@ -289,19 +305,19 @@ export function Sidebar({
           </div>
 
           {selectedDayEvents.length === 0 ? (
-            <div className="py-2 text-xs text-slate-500 space-y-2">
-              <p>No events scheduled for this date.</p>
+            <div className="py-1.5 text-xs text-slate-500 space-y-1.5">
+              <p>No blocks scheduled.</p>
               <button
                 type="button"
                 onClick={() => onOpenNewEvent({ date: anchorDate })}
                 className="text-blue-400 hover:text-blue-300 font-medium transition-colors"
               >
-                + Schedule something
+                + Schedule block
               </button>
             </div>
           ) : (
-            <ul className="space-y-1.5">
-              {selectedDayEvents.slice(0, 6).map((ev) => {
+            <ul className="space-y-1">
+              {selectedDayEvents.slice(0, 4).map((ev) => {
                 const cat = categoryMap.get(ev.categoryId);
                 const style =
                   CATEGORY_COLORS[cat?.colorKey ?? 'cobalt'] ??
@@ -330,11 +346,53 @@ export function Sidebar({
                   </li>
                 );
               })}
-              {selectedDayEvents.length > 6 && (
-                <li className="text-[11px] text-slate-500 px-2">
-                  +{selectedDayEvents.length - 6} more events
+            </ul>
+          )}
+        </div>
+
+        <div className="h-px bg-white/[0.07]" />
+
+        {/* Quick Open Tasks Summary */}
+        <div>
+          <div className="flex items-center justify-between mb-2">
+            <h2 className="font-display text-xs font-semibold text-slate-300 tracking-wide">
+              Open Tasks
+            </h2>
+            <button
+              type="button"
+              onClick={() => setWorkspaceMode('tasks')}
+              className="text-[11px] text-blue-400 hover:text-blue-300 font-medium"
+            >
+              View all
+            </button>
+          </div>
+
+          {openPriorityTasks.length === 0 ? (
+            <p className="text-xs text-slate-500">All tasks completed.</p>
+          ) : (
+            <ul className="space-y-1">
+              {openPriorityTasks.map((t) => (
+                <li
+                  key={t.id}
+                  className="flex items-center gap-2 px-1.5 py-1 rounded hover:bg-white/[0.04]"
+                >
+                  <button
+                    type="button"
+                    onClick={() => updateTask(t.id, { completed: !t.completed })}
+                    aria-label={`Complete ${t.title}`}
+                    className="w-3.5 h-3.5 rounded border border-slate-500 hover:border-blue-400 flex items-center justify-center shrink-0"
+                  >
+                    {t.completed && <Check size={10} />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSelectTask(t)}
+                    className="text-xs text-slate-200 hover:text-blue-300 truncate text-left flex-1"
+                  >
+                    {t.title}
+                  </button>
                 </li>
-              )}
+              ))}
             </ul>
           )}
         </div>

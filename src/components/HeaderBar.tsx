@@ -1,4 +1,5 @@
 import {
+  CheckSquare,
   ChevronLeft,
   ChevronRight,
   Copy,
@@ -10,7 +11,10 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useCalendar } from '../context/CalendarContext';
-import type { CalendarViewMode } from '../types/calendar';
+import type {
+  AppWorkspaceMode,
+  CalendarViewMode,
+} from '../types/calendar';
 import { formatPeriodTitle } from '../utils/dateUtils';
 import { AppLogo } from './AppLogo';
 
@@ -31,10 +35,18 @@ function getDesktopBridge(): TempoDesktopBridge | undefined {
 interface HeaderBarProps {
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
-  onNewEvent: () => void;
+  onPrimaryCreate: () => void;
 }
 
-const VIEW_TABS: { id: CalendarViewMode; label: string }[] = [
+const MODE_TABS: { id: AppWorkspaceMode; label: string }[] = [
+  { id: 'calendar', label: 'Calendar' },
+  { id: 'tasks', label: 'Tasks' },
+  { id: 'board', label: 'Board' },
+  { id: 'sprints', label: 'Sprints' },
+  { id: 'music', label: 'Music' },
+];
+
+const CALENDAR_VIEWS: { id: CalendarViewMode; label: string }[] = [
   { id: 'day', label: 'Day' },
   { id: 'week', label: 'Week' },
   { id: 'month', label: 'Month' },
@@ -43,14 +55,18 @@ const VIEW_TABS: { id: CalendarViewMode; label: string }[] = [
 export function HeaderBar({
   sidebarOpen,
   onToggleSidebar,
-  onNewEvent,
+  onPrimaryCreate,
 }: HeaderBarProps) {
   const {
+    workspaceMode,
+    setWorkspaceMode,
     viewMode,
     setViewMode,
     anchorDate,
     goToToday,
     navigatePeriod,
+    showDueTasksOnCalendar,
+    setShowDueTasksOnCalendar,
   } = useCalendar();
 
   const desktop = getDesktopBridge();
@@ -68,7 +84,7 @@ export function HeaderBar({
 
   return (
     <div className="shrink-0 bg-[#0B101B] border-b border-white/[0.08] select-none">
-      {/* Native Electron Desktop Window Titlebar (only rendered inside Electron window) */}
+      {/* Native Electron Desktop Window Titlebar (only inside Electron window) */}
       {isElectronWindow && (
         <div className="h-8 px-3 flex items-center justify-between border-b border-white/[0.06] bg-[#060910] electron-drag">
           <div className="flex items-center gap-2">
@@ -106,9 +122,8 @@ export function HeaderBar({
         </div>
       )}
 
-      {/* Workspace 3-Zone Top Header */}
+      {/* Top Bar Contract: Zone 1 (Brand) — Zone 2 (4 Workspace Modes) — Zone 3 (1 Primary CTA) */}
       <header className="h-14 px-4 flex items-center justify-between gap-8">
-        {/* Zone 1: Brand & Sidebar Toggle */}
         <div className="flex items-center gap-3 min-w-0 shrink-0">
           <button
             type="button"
@@ -127,77 +142,128 @@ export function HeaderBar({
           </div>
         </div>
 
-        {/* Zone 2: Navigation & Day / Week / Month Switcher */}
-        <div className="flex items-center gap-4 min-w-0">
-          <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={goToToday}
-              className="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-200 bg-[#141C2B] hover:bg-[#1C273C] border border-white/[0.08] transition-colors whitespace-nowrap shrink-0"
-            >
-              Today
-            </button>
-            <button
-              type="button"
-              onClick={() => navigatePeriod(-1)}
-              aria-label="Previous period"
-              className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/[0.06] transition-colors shrink-0"
-            >
-              <ChevronLeft size={16} />
-            </button>
-            <button
-              type="button"
-              onClick={() => navigatePeriod(1)}
-              aria-label="Next period"
-              className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/[0.06] transition-colors shrink-0"
-            >
-              <ChevronRight size={16} />
-            </button>
-          </div>
+        <nav
+          aria-label="Workspace modes"
+          className="flex items-center gap-6 overflow-x-auto"
+        >
+          {MODE_TABS.map((tab) => {
+            const active = workspaceMode === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setWorkspaceMode(tab.id)}
+                className={`relative py-1.5 text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  active
+                    ? 'text-white'
+                    : 'text-slate-400 hover:text-slate-100'
+                }`}
+              >
+                {tab.label}
+                {active && (
+                  <span className="absolute inset-x-0 -bottom-[15px] h-[2px] bg-blue-500 rounded-full" />
+                )}
+              </button>
+            );
+          })}
+        </nav>
 
-          <h1 className="font-display text-sm sm:text-base font-semibold text-slate-100 truncate hidden md:block">
-            {formatPeriodTitle(anchorDate, viewMode)}
-          </h1>
-
-          <div
-            role="tablist"
-            aria-label="Calendar view"
-            className="flex items-center p-1 rounded-lg bg-[#141C2B] border border-white/[0.08] shrink-0"
-          >
-            {VIEW_TABS.map((tab) => {
-              const active = viewMode === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setViewMode(tab.id)}
-                  className={`px-3 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                    active
-                      ? 'bg-blue-600 text-white'
-                      : 'text-slate-400 hover:text-slate-100'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Zone 3: Primary Action */}
         <div className="flex items-center shrink-0">
           <button
             type="button"
-            onClick={onNewEvent}
+            onClick={onPrimaryCreate}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 transition-colors whitespace-nowrap shrink-0"
           >
             <Plus size={15} />
-            <span>New Event</span>
+            <span>
+              {workspaceMode === 'calendar'
+                ? 'New Event'
+                : workspaceMode === 'music'
+                  ? 'New Album'
+                  : 'New Task'}
+            </span>
           </button>
         </div>
       </header>
+
+      {/* Calendar Sub-Toolbar (shown only in Calendar mode) */}
+      {workspaceMode === 'calendar' && (
+        <div className="h-11 px-4 border-t border-white/[0.06] bg-[#0D1320] flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={goToToday}
+                className="px-2.5 py-1 rounded-md text-xs font-medium text-slate-200 bg-[#141C2B] hover:bg-[#1C273C] border border-white/[0.08] transition-colors whitespace-nowrap shrink-0"
+              >
+                Today
+              </button>
+              <button
+                type="button"
+                onClick={() => navigatePeriod(-1)}
+                aria-label="Previous period"
+                className="p-1.5 rounded-md text-slate-300 hover:text-white hover:bg-white/[0.06] transition-colors shrink-0"
+              >
+                <ChevronLeft size={15} />
+              </button>
+              <button
+                type="button"
+                onClick={() => navigatePeriod(1)}
+                aria-label="Next period"
+                className="p-1.5 rounded-md text-slate-300 hover:text-white hover:bg-white/[0.06] transition-colors shrink-0"
+              >
+                <ChevronRight size={15} />
+              </button>
+            </div>
+
+            <h1 className="font-display text-sm font-semibold text-slate-100 truncate">
+              {formatPeriodTitle(anchorDate, viewMode)}
+            </h1>
+          </div>
+
+          <div className="flex items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowDueTasksOnCalendar(!showDueTasksOnCalendar)}
+              aria-pressed={showDueTasksOnCalendar}
+              className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs border transition-colors whitespace-nowrap shrink-0 ${
+                showDueTasksOnCalendar
+                  ? 'bg-blue-500/15 border-blue-400/40 text-blue-200'
+                  : 'bg-[#141C2B] border-white/[0.08] text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <CheckSquare size={12} />
+              <span>Due Tasks</span>
+            </button>
+
+            <div
+              role="tablist"
+              aria-label="Calendar view"
+              className="flex items-center p-0.5 rounded-lg bg-[#141C2B] border border-white/[0.08] shrink-0"
+            >
+              {CALENDAR_VIEWS.map((tab) => {
+                const active = viewMode === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setViewMode(tab.id)}
+                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                      active
+                        ? 'bg-blue-600 text-white'
+                        : 'text-slate-400 hover:text-slate-100'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

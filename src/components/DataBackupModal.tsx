@@ -13,7 +13,15 @@ interface DataBackupModalProps {
 }
 
 export function DataBackupModal({ open, onClose }: DataBackupModalProps) {
-  const { events, categories, storageInfo, importBackup } = useCalendar();
+  const {
+    events,
+    categories,
+    tasks,
+    kanbanColumns,
+    sprints,
+    storageInfo,
+    importBackup,
+  } = useCalendar();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [importMode, setImportMode] = useState<'merge' | 'replace'>('merge');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -29,18 +37,23 @@ export function DataBackupModal({ open, onClose }: DataBackupModalProps) {
     try {
       const text = await file.text();
       const parsed = JSON.parse(text);
-      const rawEvents = Array.isArray(parsed.events) ? parsed.events : [];
-      const rawCategories = Array.isArray(parsed.categories)
-        ? parsed.categories
-        : [];
       const count = await importBackup({
-        events: rawEvents,
-        categories: rawCategories,
+        events: Array.isArray(parsed.events) ? parsed.events : [],
+        categories: Array.isArray(parsed.categories) ? parsed.categories : [],
+        tasks: Array.isArray(parsed.tasks) ? parsed.tasks : [],
+        kanbanColumns: Array.isArray(parsed.kanbanColumns)
+          ? parsed.kanbanColumns
+          : [],
+        sprints: Array.isArray(parsed.sprints) ? parsed.sprints : [],
         mode: importMode,
       });
-      setStatusMessage(`Imported ${count} event${count === 1 ? '' : 's'} into local storage.`);
+      setStatusMessage(
+        `Imported ${count} item${count === 1 ? '' : 's'} into local storage.`
+      );
     } catch {
-      setErrorMessage('Could not read backup file. Please choose a valid Tempo JSON backup.');
+      setErrorMessage(
+        'Could not read backup file. Please choose a valid Tempo JSON backup.'
+      );
     } finally {
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
@@ -75,17 +88,16 @@ export function DataBackupModal({ open, onClose }: DataBackupModalProps) {
         </div>
 
         <div className="p-5 space-y-5">
-          {/* Storage Path Info */}
           <div className="p-3.5 rounded-lg bg-[#0B101B] border border-white/[0.08] space-y-1.5">
             <div className="flex items-center gap-2 text-xs font-medium text-slate-200">
               <HardDrive size={14} className="text-blue-400 shrink-0" />
-              <span>Local Filesystem Store</span>
+              <span>Unified Local Filesystem Store</span>
             </div>
             <p className="font-mono-tabular text-[11px] text-slate-400 break-all">
               {storageInfo?.dataFilePath ?? './data/calendar.json'}
             </p>
             <p className="text-xs text-slate-500">
-              {events.length} saved event{events.length === 1 ? '' : 's'} across{' '}
+              {events.length} events · {tasks.length} tasks · {sprints.length} sprints ·{' '}
               {categories.length} categories
             </p>
           </div>
@@ -102,17 +114,24 @@ export function DataBackupModal({ open, onClose }: DataBackupModalProps) {
             </div>
           )}
 
-          {/* Export */}
           <div className="space-y-2">
-            <h3 className="text-xs font-medium text-slate-300">Export Schedule</h3>
+            <h3 className="text-xs font-medium text-slate-300">Export Data</h3>
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
-                onClick={() => downloadJsonBackup(events, categories)}
+                onClick={() =>
+                  downloadJsonBackup({
+                    events,
+                    categories,
+                    tasks,
+                    kanbanColumns,
+                    sprints,
+                  })
+                }
                 className="flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg bg-[#161F30] hover:bg-[#1D2940] border border-white/[0.08] text-xs font-medium text-slate-100 transition-colors whitespace-nowrap"
               >
                 <Download size={14} className="text-blue-400" />
-                <span>JSON Backup</span>
+                <span>Full JSON Backup</span>
               </button>
               <button
                 type="button"
@@ -120,12 +139,11 @@ export function DataBackupModal({ open, onClose }: DataBackupModalProps) {
                 className="flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg bg-[#161F30] hover:bg-[#1D2940] border border-white/[0.08] text-xs font-medium text-slate-100 transition-colors whitespace-nowrap"
               >
                 <Download size={14} className="text-emerald-400" />
-                <span>iCalendar (.ics)</span>
+                <span>Calendar (.ics)</span>
               </button>
             </div>
           </div>
 
-          {/* Import */}
           <div className="space-y-2.5 pt-2 border-t border-white/[0.08]">
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-medium text-slate-300">
