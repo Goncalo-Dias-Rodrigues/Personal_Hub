@@ -24,6 +24,7 @@ Install Electron locally as a dev tool, then launch Tempo in its own desktop win
 ```bash
 npm install --save-dev electron electron-builder
 npm run electron:dev
+npm run electron:start
 ```
 
 ### 3. Build a Standalone Windows `.exe`
