@@ -1,0 +1,6 @@
+{
+  "name": "Tempo",
+  "description": "High-contrast dark mode personal calendar and daily scheduler with Day, Week, and Month views, drag-to-schedule time blocks, recurring events, and local system storage.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

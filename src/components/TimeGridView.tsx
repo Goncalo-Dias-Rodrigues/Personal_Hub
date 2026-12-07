@@ -1,0 +1,824 @@
+import { Plus, Repeat } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { PointerEvent as ReactPointerEvent } from 'react';
+import { useCalendar } from '../context/CalendarContext';
+import type { ExpandedCalendarEvent } from '../types/calendar';
+import { CATEGORY_COLORS } from '../utils/categoryColors';
+import {
+  formatDuration,
+  formatHourLabel,
+  formatMinutes,
+  formatShortDayHeader,
+  getTodayKey,
+  getWeekDays,
+  snapMinutes,
+} from '../utils/dateUtils';
+import {
+  computeOverlapLayout,
+  expandEventsForRange,
+} from '../utils/recurrence';
+
+const HOUR_HEIGHT = 64; // px per hour
+const GRID_HEIGHT = HOUR_HEIGHT * 24;
+const HOURS = Array.from({ length: 24 }, (_, i) => i);
+
+interface TimeGridViewProps {
+  mode: 'day' | 'week';
+  onCreateRange: (preset: {
+    date: string;
+    startMinutes: number;
+    endMinutes: number;
+    isAllDay?: boolean;
+  }) => void;
+  onSelectEvent: (eventId: string, occurrenceDate: string) => void;
+}
+
+type DragOperation =
+  | {
+      kind: 'create';
+      dateKey: string;
+      anchorMinutes: number;
+      currentMinutes: number;
+      moved: boolean;
+      startY: number;
+    }
+  | {
+      kind: 'move';
+      event: ExpandedCalendarEvent;
+      origColIndex: number;
+      targetColIndex: number;
+      origStart: number;
+      origEnd: number;
+      deltaMinutes: number;
+      startX: number;
+      startY: number;
+      moved: boolean;
+    }
+  | {
+      kind: 'resize';
+      event: ExpandedCalendarEvent;
+      origEnd: number;
+      currentEnd: number;
+      startY: number;
+      moved: boolean;
+    };
+
+interface PendingRecurringMove {
+  event: ExpandedCalendarEvent;
+  nextDate: string;
+  nextStart: number;
+  nextEnd: number;
+}
+
+export function TimeGridView({
+  mode,
+  onCreateRange,
+  onSelectEvent,
+}: TimeGridViewProps) {
+  const {
+    events,
+    categories,
+    anchorDate,
+    searchQuery,
+    use24h,
+    updateEvent,
+    setAnchorDate,
+  } = useCalendar();
+
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const columnsContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const [dragOp, setDragOp] = useState<DragOperation | null>(null);
+  const [pendingRecurring, setPendingRecurring] =
+    useState<PendingRecurringMove | null>(null);
+  const [nowMinutes, setNowMinutes] = useState(() => {
+    const now = new Date();
+    return now.getHours() * 60 + now.getMinutes();
+  });
+
+  const todayKey = getTodayKey();
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const now = new Date();
+      setNowMinutes(now.getHours() * 60 + now.getMinutes());
+    }, 30_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // Scroll to 07:30 on mount
+  useEffect(() => {
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = 7.5 * HOUR_HEIGHT;
+    }
+  }, [mode]);
+
+  const visibleDays = useMemo(() => {
+    return mode === 'day' ? [anchorDate] : getWeekDays(anchorDate);
+  }, [mode, anchorDate]);
+
+  const rangeStart = visibleDays[0];
+  const rangeEnd = visibleDays[visibleDays.length - 1];
+
+  const categoryMap = useMemo(
+    () => new Map(categories.map((c) => [c.id, c])),
+    [categories]
+  );
+
+  const visibleCategoryIds = useMemo(
+    () => new Set(categories.filter((c) => c.visible).map((c) => c.id)),
+    [categories]
+  );
+
+  const filteredEvents = useMemo(() => {
+    const expanded = expandEventsForRange(events, rangeStart, rangeEnd);
+    const q = searchQuery.trim().toLowerCase();
+    return expanded.filter((ev) => {
+      if (!visibleCategoryIds.has(ev.categoryId)) return false;
+      if (!q) return true;
+      return (
+        ev.title.toLowerCase().includes(q) ||
+        ev.description.toLowerCase().includes(q) ||
+        ev.location.toLowerCase().includes(q)
+      );
+    });
+  }, [events, rangeStart, rangeEnd, visibleCategoryIds, searchQuery]);
+
+  const eventsByDay = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        allDay: ExpandedCalendarEvent[];
+        positioned: ReturnType<typeof computeOverlapLayout>;
+      }
+    >();
+    for (const day of visibleDays) {
+      const dayAll = filteredEvents.filter((e) => e.occurrenceDate === day);
+      const allDay = dayAll.filter((e) => e.isAllDay);
+      const timed = dayAll.filter((e) => !e.isAllDay);
+      map.set(day, {
+        allDay,
+        positioned: computeOverlapLayout(timed),
+      });
+    }
+    return map;
+  }, [filteredEvents, visibleDays]);
+
+  const hasAnyAllDay = useMemo(() => {
+    for (const day of visibleDays) {
+      if ((eventsByDay.get(day)?.allDay.length ?? 0) > 0) return true;
+    }
+    return false;
+  }, [eventsByDay, visibleDays]);
+
+  // Global pointer move & up handlers during active drag
+  useEffect(() => {
+    if (!dragOp) return;
+
+    function getMinutesFromClientY(clientY: number): number {
+      const container = columnsContainerRef.current;
+      if (!container) return 540;
+      const rect = container.getBoundingClientRect();
+      const relY = clientY - rect.top;
+      const rawMinutes = (relY / GRID_HEIGHT) * 1440;
+      return Math.max(0, Math.min(1440, snapMinutes(rawMinutes, 15)));
+    }
+
+    function getColIndexFromClientX(clientX: number): number {
+      const container = columnsContainerRef.current;
+      if (!container) return 0;
+      const rect = container.getBoundingClientRect();
+      const relX = Math.max(0, Math.min(rect.width - 1, clientX - rect.left));
+      return Math.max(
+        0,
+        Math.min(visibleDays.length - 1, Math.floor((relX / rect.width) * visibleDays.length))
+      );
+    }
+
+    function onPointerMove(e: PointerEvent) {
+      setDragOp((prev) => {
+        if (!prev) return null;
+        if (prev.kind === 'create') {
+          const nextMins = getMinutesFromClientY(e.clientY);
+          const moved = prev.moved || Math.abs(e.clientY - prev.startY) > 6;
+          return { ...prev, currentMinutes: nextMins, moved };
+        }
+        if (prev.kind === 'move') {
+          const moved =
+            prev.moved ||
+            Math.hypot(e.clientX - prev.startX, e.clientY - prev.startY) > 5;
+          const dy = e.clientY - prev.startY;
+          const deltaMins = snapMinutes((dy / GRID_HEIGHT) * 1440, 15);
+          const duration = prev.origEnd - prev.origStart;
+          const clampedDelta = Math.max(
+            -prev.origStart,
+            Math.min(1440 - duration - prev.origStart, deltaMins)
+          );
+          const nextCol = getColIndexFromClientX(e.clientX);
+          return {
+            ...prev,
+            moved,
+            deltaMinutes: clampedDelta,
+            targetColIndex: nextCol,
+          };
+        }
+        if (prev.kind === 'resize') {
+          const moved = prev.moved || Math.abs(e.clientY - prev.startY) > 4;
+          const nextEnd = Math.max(
+            prev.event.startMinutes + 15,
+            Math.min(1440, getMinutesFromClientY(e.clientY))
+          );
+          return { ...prev, moved, currentEnd: nextEnd };
+        }
+        return prev;
+      });
+    }
+
+    function onPointerUp() {
+      setDragOp((current) => {
+        if (!current) return null;
+
+        if (current.kind === 'create') {
+          if (!current.moved) {
+            const start = Math.min(1380, current.anchorMinutes);
+            const end = Math.min(1440, start + 60);
+            onCreateRange({
+              date: current.dateKey,
+              startMinutes: start,
+              endMinutes: end,
+            });
+          } else {
+            const start = Math.min(current.anchorMinutes, current.currentMinutes);
+            const rawEnd = Math.max(current.anchorMinutes, current.currentMinutes);
+            const end = Math.min(1440, Math.max(start + 15, rawEnd));
+            onCreateRange({
+              date: current.dateKey,
+              startMinutes: start,
+              endMinutes: end,
+            });
+          }
+          return null;
+        }
+
+        if (current.kind === 'move') {
+          if (!current.moved) {
+            onSelectEvent(current.event.id, current.event.occurrenceDate);
+            return null;
+          }
+          const nextDate = visibleDays[current.targetColIndex] ?? current.event.occurrenceDate;
+          const nextStart = current.origStart + current.deltaMinutes;
+          const nextEnd = current.origEnd + current.deltaMinutes;
+          if (
+            nextDate !== current.event.occurrenceDate ||
+            nextStart !== current.origStart
+          ) {
+            if (current.event.recurrence.frequency !== 'none') {
+              setPendingRecurring({
+                event: current.event,
+                nextDate,
+                nextStart,
+                nextEnd,
+              });
+            } else {
+              updateEvent(current.event.id, {
+                date: nextDate,
+                startMinutes: nextStart,
+                endMinutes: nextEnd,
+              });
+            }
+          }
+          return null;
+        }
+
+        if (current.kind === 'resize') {
+          if (current.moved && current.currentEnd !== current.origEnd) {
+            if (current.event.recurrence.frequency !== 'none') {
+              setPendingRecurring({
+                event: current.event,
+                nextDate: current.event.occurrenceDate,
+                nextStart: current.event.startMinutes,
+                nextEnd: current.currentEnd,
+              });
+            } else {
+              updateEvent(current.event.id, {
+                endMinutes: current.currentEnd,
+              });
+            }
+          }
+          return null;
+        }
+
+        return null;
+      });
+    }
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+    };
+  }, [dragOp, visibleDays, onCreateRange, onSelectEvent, updateEvent]);
+
+  function handleSlotPointerDown(
+    e: ReactPointerEvent<HTMLDivElement>,
+    dateKey: string
+  ) {
+    if (e.button !== 0) return;
+    const container = columnsContainerRef.current;
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+    const relY = e.clientY - rect.top;
+    const anchorMins = Math.max(
+      0,
+      Math.min(1425, snapMinutes((relY / GRID_HEIGHT) * 1440, 15))
+    );
+    setDragOp({
+      kind: 'create',
+      dateKey,
+      anchorMinutes: anchorMins,
+      currentMinutes: Math.min(1440, anchorMins + 60),
+      moved: false,
+      startY: e.clientY,
+    });
+  }
+
+  async function resolvePendingRecurring(scope: 'single' | 'series') {
+    if (!pendingRecurring) return;
+    const { event, nextDate, nextStart, nextEnd } = pendingRecurring;
+    setPendingRecurring(null);
+    await updateEvent(
+      event.id,
+      {
+        date: scope === 'series' ? event.date : nextDate,
+        startMinutes: nextStart,
+        endMinutes: nextEnd,
+      },
+      {
+        scope,
+        occurrenceDate: event.occurrenceDate,
+      }
+    );
+  }
+
+  return (
+    <div className="flex flex-col h-full bg-[#090D16] select-none overflow-hidden relative">
+      {/* Sticky Day Column Headers */}
+      <div className="shrink-0 border-b border-white/[0.08] bg-[#0B101B]">
+        <div className="flex">
+          <div className="w-16 shrink-0 border-r border-white/[0.06] flex items-end justify-end pr-2.5 pb-2">
+            <span className="font-mono-tabular text-[10px] text-slate-500">
+              LOCAL
+            </span>
+          </div>
+
+          <div
+            className="flex-1 grid"
+            style={{ gridTemplateColumns: `repeat(${visibleDays.length}, minmax(0, 1fr))` }}
+          >
+            {visibleDays.map((day) => {
+              const { weekday, dayNum } = formatShortDayHeader(day);
+              const isToday = day === todayKey;
+              const isSelected = day === anchorDate;
+              return (
+                <div
+                  key={day}
+                  className={`px-3 py-2.5 border-r last:border-r-0 border-white/[0.06] flex items-center justify-between gap-2 ${
+                    isToday ? 'bg-blue-500/[0.06]' : ''
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setAnchorDate(day)}
+                    className="flex items-center gap-2 text-left group"
+                  >
+                    <span
+                      className={`text-xs font-medium ${
+                        isToday ? 'text-blue-300' : 'text-slate-400 group-hover:text-slate-200'
+                      }`}
+                    >
+                      {weekday}
+                    </span>
+                    <span
+                      className={`font-mono-tabular text-sm font-semibold w-7 h-7 rounded-md flex items-center justify-center transition-colors ${
+                        isToday
+                          ? 'bg-blue-600 text-white'
+                          : isSelected
+                            ? 'bg-white/[0.09] text-slate-100'
+                            : 'text-slate-200 group-hover:bg-white/[0.06]'
+                      }`}
+                    >
+                      {dayNum}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onCreateRange({
+                        date: day,
+                        startMinutes: 540,
+                        endMinutes: 600,
+                      })
+                    }
+                    title={`Schedule event on ${day}`}
+                    aria-label={`Schedule event on ${day}`}
+                    className="p-1 rounded text-slate-500 hover:text-slate-100 hover:bg-white/[0.07] transition-colors"
+                  >
+                    <Plus size={13} />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* All-Day Event Strip */}
+        {hasAnyAllDay && (
+          <div className="flex border-t border-white/[0.06] bg-[#0D1320]">
+            <div className="w-16 shrink-0 border-r border-white/[0.06] flex items-center justify-end pr-2.5 py-1.5">
+              <span className="font-mono-tabular text-[10px] text-slate-500">
+                ALL DAY
+              </span>
+            </div>
+            <div
+              className="flex-1 grid"
+              style={{
+                gridTemplateColumns: `repeat(${visibleDays.length}, minmax(0, 1fr))`,
+              }}
+            >
+              {visibleDays.map((day) => {
+                const allDayEvents = eventsByDay.get(day)?.allDay ?? [];
+                return (
+                  <div
+                    key={day}
+                    onDoubleClick={() =>
+                      onCreateRange({
+                        date: day,
+                        startMinutes: 0,
+                        endMinutes: 1440,
+                        isAllDay: true,
+                      })
+                    }
+                    className="p-1.5 border-r last:border-r-0 border-white/[0.06] space-y-1 min-h-[34px]"
+                  >
+                    {allDayEvents.map((ev) => {
+                      const cat = categoryMap.get(ev.categoryId);
+                      const style =
+                        CATEGORY_COLORS[cat?.colorKey ?? 'cobalt'] ??
+                        CATEGORY_COLORS.cobalt;
+                      return (
+                        <button
+                          key={ev.instanceKey}
+                          type="button"
+                          onClick={() =>
+                            onSelectEvent(ev.id, ev.occurrenceDate)
+                          }
+                          className={`w-full text-left px-2 py-1 rounded text-xs font-medium border truncate flex items-center gap-1.5 transition-colors ${style.blockClass} ${style.hoverBlockClass} ${style.titleClass}`}
+                        >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${style.swatchClass}`}
+                          />
+                          <span className="truncate">{ev.title}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Empty-state hint banner when no events in range */}
+      {filteredEvents.length === 0 && (
+        <div className="shrink-0 px-4 py-2 bg-[#0F1624] border-b border-white/[0.06] flex items-center justify-between gap-4 text-xs">
+          <span className="text-slate-400">
+            {searchQuery.trim()
+              ? `No events match "${searchQuery.trim()}" in this ${mode}.`
+              : `No events scheduled for this ${mode}. Click and drag anywhere on the timeline below to block time.`}
+          </span>
+          <button
+            type="button"
+            onClick={() =>
+              onCreateRange({
+                date: anchorDate,
+                startMinutes: 540,
+                endMinutes: 600,
+              })
+            }
+            className="text-blue-400 hover:text-blue-300 font-medium whitespace-nowrap shrink-0"
+          >
+            + Add Event
+          </button>
+        </div>
+      )}
+
+      {/* Scrollable 24-Hour Time Grid */}
+      <div
+        ref={scrollContainerRef}
+        className="flex-1 overflow-y-auto overflow-x-hidden relative"
+      >
+        <div className="flex relative" style={{ height: `${GRID_HEIGHT}px` }}>
+          {/* Hour Ruler Gutter */}
+          <div className="w-16 shrink-0 border-r border-white/[0.06] bg-[#090D16] relative">
+            {HOURS.map((hour) => (
+              <div
+                key={hour}
+                style={{ height: `${HOUR_HEIGHT}px` }}
+                className="relative pr-2.5 flex justify-end"
+              >
+                {hour > 0 && (
+                  <span className="font-mono-tabular text-[11px] text-slate-500 -translate-y-2">
+                    {formatHourLabel(hour, use24h)}
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+
+          {/* Day Columns */}
+          <div
+            ref={columnsContainerRef}
+            className="flex-1 grid relative"
+            style={{
+              gridTemplateColumns: `repeat(${visibleDays.length}, minmax(0, 1fr))`,
+            }}
+          >
+            {/* Horizontal Hour & Half-Hour Lines */}
+            <div className="absolute inset-0 pointer-events-none">
+              {HOURS.map((hour) => (
+                <div
+                  key={hour}
+                  style={{ height: `${HOUR_HEIGHT}px` }}
+                  className="border-b border-white/[0.06] relative"
+                >
+                  <div className="absolute inset-x-0 top-1/2 border-b border-dashed border-white/[0.03]" />
+                </div>
+              ))}
+            </div>
+
+            {visibleDays.map((day, colIdx) => {
+              const positioned = eventsByDay.get(day)?.positioned ?? [];
+              const isToday = day === todayKey;
+
+              // Check if drag-to-create ghost applies to this day
+              const createGhost =
+                dragOp?.kind === 'create' && dragOp.dateKey === day
+                  ? {
+                      start: dragOp.moved
+                        ? Math.min(dragOp.anchorMinutes, dragOp.currentMinutes)
+                        : dragOp.anchorMinutes,
+                      end: dragOp.moved
+                        ? Math.max(
+                            Math.min(dragOp.anchorMinutes, dragOp.currentMinutes) + 15,
+                            Math.max(dragOp.anchorMinutes, dragOp.currentMinutes)
+                          )
+                        : Math.min(1440, dragOp.anchorMinutes + 60),
+                    }
+                  : null;
+
+              // Check if move ghost lands in this day column
+              const moveGhost =
+                dragOp?.kind === 'move' &&
+                dragOp.moved &&
+                dragOp.targetColIndex === colIdx
+                  ? {
+                      event: dragOp.event,
+                      start: dragOp.origStart + dragOp.deltaMinutes,
+                      end: dragOp.origEnd + dragOp.deltaMinutes,
+                    }
+                  : null;
+
+              return (
+                <div
+                  key={day}
+                  onPointerDown={(e) => handleSlotPointerDown(e, day)}
+                  className={`relative border-r last:border-r-0 border-white/[0.06] cursor-crosshair ${
+                    isToday ? 'bg-blue-500/[0.02]' : ''
+                  }`}
+                >
+                  {/* Live Current-Time Hairline */}
+                  {isToday && (
+                    <div
+                      style={{ top: `${(nowMinutes / 1440) * 100}%` }}
+                      className="absolute inset-x-0 z-20 pointer-events-none flex items-center"
+                    >
+                      <span className="w-2.5 h-2.5 -ml-1.5 rounded-full bg-amber-400 shadow-sm shadow-amber-500/40" />
+                      <div className="flex-1 h-[1.5px] bg-amber-400/90" />
+                    </div>
+                  )}
+
+                  {/* Click-and-drag Selection Ghost */}
+                  {createGhost && (
+                    <div
+                      style={{
+                        top: `${(createGhost.start / 1440) * 100}%`,
+                        height: `${Math.max(
+                          ((createGhost.end - createGhost.start) / 1440) * 100,
+                          1.2
+                        )}%`,
+                      }}
+                      className="absolute inset-x-1 z-30 rounded-md bg-blue-500/25 border border-blue-400 px-2 py-1 pointer-events-none"
+                    >
+                      <div className="font-mono-tabular text-[11px] font-medium text-blue-100 truncate">
+                        {formatMinutes(createGhost.start, use24h)} –{' '}
+                        {formatMinutes(createGhost.end, use24h)} (
+                        {formatDuration(createGhost.start, createGhost.end)})
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Move Target Ghost */}
+                  {moveGhost && (
+                    <div
+                      style={{
+                        top: `${(moveGhost.start / 1440) * 100}%`,
+                        height: `${((moveGhost.end - moveGhost.start) / 1440) * 100}%`,
+                      }}
+                      className="absolute inset-x-1 z-30 rounded-md bg-blue-500/30 border border-dashed border-blue-300 px-2 py-1 pointer-events-none"
+                    >
+                      <p className="text-xs font-medium text-white truncate">
+                        {moveGhost.event.title}
+                      </p>
+                      <p className="font-mono-tabular text-[11px] text-blue-100 truncate">
+                        {formatMinutes(moveGhost.start, use24h)} –{' '}
+                        {formatMinutes(moveGhost.end, use24h)}
+                      </p>
+                    </div>
+                  )}
+
+                  {/* Positioned Timed Events */}
+                  {positioned.map(({ event, columnIndex, totalColumns }) => {
+                    const isBeingMoved =
+                      dragOp?.kind === 'move' &&
+                      dragOp.moved &&
+                      dragOp.event.instanceKey === event.instanceKey;
+
+                    const isBeingResized =
+                      dragOp?.kind === 'resize' &&
+                      dragOp.event.instanceKey === event.instanceKey;
+
+                    const effectiveEnd = isBeingResized
+                      ? dragOp.currentEnd
+                      : event.endMinutes;
+                    const durationMins = effectiveEnd - event.startMinutes;
+
+                    const topPct = (event.startMinutes / 1440) * 100;
+                    const heightPct = Math.max((durationMins / 1440) * 100, 1.3);
+                    const widthPct = 100 / totalColumns;
+                    const leftPct = columnIndex * widthPct;
+
+                    const cat = categoryMap.get(event.categoryId);
+                    const style =
+                      CATEGORY_COLORS[cat?.colorKey ?? 'cobalt'] ??
+                      CATEGORY_COLORS.cobalt;
+
+                    const isCompact = durationMins <= 40;
+
+                    return (
+                      <div
+                        key={event.instanceKey}
+                        onPointerDown={(e) => {
+                          if (e.button !== 0) return;
+                          e.stopPropagation();
+                          setDragOp({
+                            kind: 'move',
+                            event,
+                            origColIndex: colIdx,
+                            targetColIndex: colIdx,
+                            origStart: event.startMinutes,
+                            origEnd: event.endMinutes,
+                            deltaMinutes: 0,
+                            startX: e.clientX,
+                            startY: e.clientY,
+                            moved: false,
+                          });
+                        }}
+                        style={{
+                          top: `${topPct}%`,
+                          height: `${heightPct}%`,
+                          left: `calc(${leftPct}% + 2px)`,
+                          width: `calc(${widthPct}% - 4px)`,
+                        }}
+                        className={`group absolute z-10 rounded-md border px-2 py-1 cursor-grab active:cursor-grabbing overflow-hidden transition-colors ${
+                          style.blockClass
+                        } ${style.hoverBlockClass} ${
+                          isBeingMoved ? 'opacity-35' : ''
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-1">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full shrink-0 ${style.swatchClass}`}
+                            />
+                            <span
+                              className={`text-xs font-medium truncate ${style.titleClass}`}
+                            >
+                              {event.title}
+                            </span>
+                          </div>
+                          {event.recurrence.frequency !== 'none' && (
+                            <Repeat
+                              size={11}
+                              className={`shrink-0 mt-0.5 ${style.metaClass}`}
+                            />
+                          )}
+                        </div>
+
+                        {!isCompact && (
+                          <p
+                            className={`font-mono-tabular text-[11px] truncate mt-0.5 ${style.metaClass}`}
+                          >
+                            {formatMinutes(event.startMinutes, use24h)} –{' '}
+                            {formatMinutes(effectiveEnd, use24h)}
+                          </p>
+                        )}
+
+                        {durationMins >= 75 && event.location && (
+                          <p
+                            className={`text-[11px] truncate mt-0.5 ${style.metaClass}`}
+                          >
+                            {event.location}
+                          </p>
+                        )}
+
+                        {/* Bottom Resize Handle */}
+                        <div
+                          onPointerDown={(e) => {
+                            if (e.button !== 0) return;
+                            e.stopPropagation();
+                            setDragOp({
+                              kind: 'resize',
+                              event,
+                              origEnd: event.endMinutes,
+                              currentEnd: event.endMinutes,
+                              startY: e.clientY,
+                              moved: false,
+                            });
+                          }}
+                          title="Drag to resize duration"
+                          className="absolute inset-x-0 bottom-0 h-2 cursor-ns-resize opacity-0 group-hover:opacity-100 flex items-center justify-center"
+                        >
+                          <span className="w-6 h-0.5 rounded-full bg-white/50" />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* Recurring Drag/Resize Confirmation Modal */}
+      {pendingRecurring && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-sm rounded-xl bg-[#111827] border border-white/[0.12] p-5 space-y-4 shadow-2xl">
+            <h3 className="font-display text-sm font-semibold text-white">
+              Update Recurring Event
+            </h3>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Apply this time change to only{' '}
+              <span className="font-mono-tabular text-slate-100">
+                {pendingRecurring.event.occurrenceDate}
+              </span>{' '}
+              or the entire series?
+            </p>
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => resolvePendingRecurring('single')}
+                className="w-full py-2 px-3 rounded-lg bg-[#1A2438] hover:bg-[#24324E] border border-white/[0.1] text-xs font-medium text-slate-100 text-left"
+              >
+                This occurrence only
+              </button>
+              <button
+                type="button"
+                onClick={() => resolvePendingRecurring('series')}
+                className="w-full py-2 px-3 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 border border-blue-400/40 text-xs font-medium text-blue-100 text-left"
+              >
+                Entire series
+              </button>
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setPendingRecurring(null)}
+                className="text-xs text-slate-400 hover:text-white px-2 py-1"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
