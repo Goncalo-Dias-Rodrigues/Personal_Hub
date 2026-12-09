@@ -32,7 +32,7 @@ jobs:
 
       - name: Install dependencies
         shell: bash
-        run: npm install --no-package-lock
+        run: npm install --no-package-lock --legacy-peer-deps
 
       - name: Bump patch version and push release tag
         shell: bash
@@ -51,7 +51,7 @@ jobs:
 
       - name: Install desktop packager tools
         shell: bash
-        run: npm install --no-save electron electron-builder
+        run: npm install --no-save --no-package-lock --legacy-peer-deps electron electron-builder
 
       - name: Build and publish Windows installer
         shell: bash
