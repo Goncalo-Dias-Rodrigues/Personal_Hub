@@ -1,7 +1,7 @@
 {
   "name": "tempo-calendar",
   "private": true,
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "High-contrast dark mode personal calendar and daily scheduler desktop app with local storage",
   "main": "electron/main.cjs",
   "type": "module",
