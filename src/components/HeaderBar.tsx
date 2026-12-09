@@ -7,6 +7,7 @@ import {
   Minus,
   PanelLeft,
   Plus,
+  Settings,
   Square,
   X,
 } from 'lucide-react';
@@ -40,12 +41,14 @@ interface HeaderBarProps {
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
   onPrimaryCreate: () => void;
+  onOpenSettings: () => void;
 }
 
-const MODE_TABS: { id: AppWorkspaceMode; label: string }[] = [
+const MODE_TABS: { id: AppWorkspaceMode; label: string; featured?: boolean }[] = [
   { id: 'calendar', label: 'Calendar' },
   { id: 'tasks', label: 'Tasks' },
   { id: 'board', label: 'Board' },
+  { id: 'dashboard', label: 'Dashboard', featured: true },
   { id: 'sprints', label: 'Sprints' },
   { id: 'music', label: 'Music' },
   { id: 'experiments', label: 'Experiments' },
@@ -61,6 +64,7 @@ export function HeaderBar({
   sidebarOpen,
   onToggleSidebar,
   onPrimaryCreate,
+  onOpenSettings,
 }: HeaderBarProps) {
   const {
     workspaceMode,
@@ -161,17 +165,21 @@ export function HeaderBar({
             <PanelLeft size={17} />
           </button>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setWorkspaceMode('dashboard')}
+            className="flex items-center gap-2.5 shrink-0 text-left hover:opacity-90 transition-opacity"
+          >
             <AppLogo size={26} />
             <span className="font-display text-base font-bold tracking-tight text-slate-50 whitespace-nowrap shrink-0">
               Tempo
             </span>
-          </div>
+          </button>
         </div>
 
         <nav
           aria-label="Workspace modes"
-          className="flex items-center gap-4 lg:gap-6 shrink-0"
+          className="flex items-center gap-3.5 lg:gap-6 shrink-0"
         >
           {MODE_TABS.map((tab) => {
             const active = workspaceMode === tab.id;
@@ -180,22 +188,34 @@ export function HeaderBar({
                 key={tab.id}
                 type="button"
                 onClick={() => setWorkspaceMode(tab.id)}
-                className={`relative py-1.5 text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
-                  active
-                    ? 'text-white'
-                    : 'text-slate-400 hover:text-slate-100'
+                className={`relative py-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                  tab.featured
+                    ? `font-display text-base lg:text-[17px] font-bold tracking-tight px-1.5 ${
+                        active
+                          ? 'text-white'
+                          : 'text-slate-200 hover:text-white'
+                      }`
+                    : `text-sm font-medium ${
+                        active
+                          ? 'text-white'
+                          : 'text-slate-400 hover:text-slate-100'
+                      }`
                 }`}
               >
                 {tab.label}
                 {active && (
-                  <span className="absolute inset-x-0 -bottom-[15px] h-[2px] bg-blue-500 rounded-full" />
+                  <span
+                    className={`absolute inset-x-0 -bottom-[15px] h-[2px] rounded-full ${
+                      tab.featured ? 'bg-blue-400' : 'bg-blue-500'
+                    }`}
+                  />
                 )}
               </button>
             );
           })}
         </nav>
 
-        <div className="flex items-center shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={onPrimaryCreate}
@@ -203,7 +223,7 @@ export function HeaderBar({
           >
             <Plus size={15} />
             <span>
-              {workspaceMode === 'calendar'
+              {workspaceMode === 'calendar' || workspaceMode === 'dashboard'
                 ? 'New Event'
                 : workspaceMode === 'music'
                   ? 'New Album'
@@ -211,6 +231,16 @@ export function HeaderBar({
                     ? 'New Pact'
                     : 'New Task'}
             </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            aria-label="Settings"
+            title="Settings & Color Theme"
+            className="p-2 rounded-lg text-slate-300 hover:text-white bg-[#141C2B] hover:bg-[#1C273C] border border-white/[0.08] transition-colors shrink-0"
+          >
+            <Settings size={15} />
           </button>
         </div>
       </header>

@@ -11,6 +11,7 @@ export type RecurrenceFrequency = 'none' | 'daily' | 'weekdays' | 'weekly';
 export type CalendarViewMode = 'day' | 'week' | 'month';
 
 export type AppWorkspaceMode =
+  | 'dashboard'
   | 'calendar'
   | 'tasks'
   | 'board'

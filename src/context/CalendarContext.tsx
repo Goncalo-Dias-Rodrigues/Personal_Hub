@@ -280,7 +280,7 @@ export function CalendarProvider({ children }: { children: React.ReactNode }) {
   const [storageInfo, setStorageInfo] = useState<StorageInfo | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [workspaceMode, setWorkspaceMode] = useState<AppWorkspaceMode>('calendar');
+  const [workspaceMode, setWorkspaceMode] = useState<AppWorkspaceMode>('dashboard');
   const [viewMode, setViewMode] = useState<CalendarViewMode>('week');
   const [anchorDate, setAnchorDate] = useState<string>(() => getTodayKey());
   const [searchQuery, setSearchQuery] = useState('');

@@ -7,6 +7,18 @@
     --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     --font-sans: 'DM Sans', system-ui, -apple-system, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+    --theme-canvas: #090d16;
+    --theme-surface-1: #0b101b;
+    --theme-surface-2: #0d1320;
+    --theme-surface-3: #111827;
+    --theme-surface-4: #141c2b;
+    --theme-surface-hover: #1c273c;
+    --theme-accent: #2563eb;
+    --theme-accent-hover: #3b82f6;
+    --theme-accent-secondary: #60a5fa;
+    --theme-accent-muted: #93c5fd;
+    --theme-accent-text: #bfdbfe;
   }
 
   html,
@@ -14,7 +26,7 @@
   #root {
     height: 100%;
     font-family: var(--font-sans);
-    background-color: #090d16;
+    background-color: var(--theme-canvas);
     color: #f8fafc;
   }
 }
@@ -28,24 +40,137 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Custom high-contrast dark scrollbars */
+/* Custom high-contrast dark scrollbars synced to active pastel theme */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #090d16;
+  background: var(--theme-canvas);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #1e293b;
+  background: var(--theme-surface-hover);
   border-radius: 4px;
-  border: 2px solid #090d16;
+  border: 2px solid var(--theme-canvas);
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #334155;
+  background: color-mix(in srgb, var(--theme-accent-secondary) 45%, var(--theme-surface-hover));
+}
+
+/* Pastel dark mode theme overrides for non-default palettes */
+[data-theme]:not([data-theme="midnight-blue"]) body,
+[data-theme]:not([data-theme="midnight-blue"]) .bg-\[\#090D16\],
+[data-theme]:not([data-theme="midnight-blue"]) .bg-\[\#060910\],
+[data-theme]:not([data-theme="midnight-blue"]) .bg-\[\#070A12\],
+[data-theme]:not([data-theme="midnight-blue"]) .bg-\[\#090E18\],
+[data-theme]:not([data-theme="midnight-blue"]) .bg-\[\#090F1A\] {
+  background-color: var(--theme-canvas);
+}
+
+[data-theme]:not([data-theme="midnight-blue"]) .bg-\[\#0B101B\],
+[data-theme]:not([data-theme="midnight-blue"]) .bg-\[\#0C121E\] {
+  background-color: var(--theme-surface-1);
+}
+
+[data-theme]:not([data-theme="midnight-blue"]) .bg-\[\#0B101B\]\/60 {
+  background-color: color-mix(in srgb, var(--theme-surface-1) 60%, transparent);
+}
+
+[data-theme]:not([data-theme="midnight-blue"]) .bg-\[\#0D1320\],
+[data-theme]:not([data-theme="midnight-blue"]) .bg-\[\#0E1523\],
+[data-theme]:not([data-theme="midnight-blue"]) .bg-\[\#0F1624\] {
+  background-color: var(--theme-surface-2);
+}
+
+[data-theme]:not([data-theme="midnight-blue"]) .bg-\[\#111827\],
+[data-theme]:not([data-theme="midnight-blue"]) .bg-\[\#131B2C\] {
+  background-color: var(--theme-surface-3);
+}
+
+[data-theme]:not([data-theme="midnight-blue"]) .bg-\[\#111827\]\/70 {
+  background-color: color-mix(in srgb, var(--theme-surface-3) 70%, transparent);
+}
+
+[data-theme]:not([data-theme="midnight-blue"]) .bg-\[\#141C2B\],
+[data-theme]:not([data-theme="midnight-blue"]) .bg-\[\#141E33\],
+[data-theme]:not([data-theme="midnight-blue"]) .bg-\[\#161F30\],
+[data-theme]:not([data-theme="midnight-blue"]) .bg-\[\#162033\],
+[data-theme]:not([data-theme="midnight-blue"]) .bg-\[\#192338\],
+[data-theme]:not([data-theme="midnight-blue"]) .bg-\[\#1A2438\] {
+  background-color: var(--theme-surface-4);
+}
+
+[data-theme]:not([data-theme="midnight-blue"]) .bg-\[\#141C2B\]\/70 {
+  background-color: color-mix(in srgb, var(--theme-surface-4) 70%, transparent);
+}
+
+[data-theme]:not([data-theme="midnight-blue"]) .hover\:bg-\[\#1C273C\]:hover,
+[data-theme]:not([data-theme="midnight-blue"]) .hover\:bg-\[\#1E2940\]:hover,
+[data-theme]:not([data-theme="midnight-blue"]) .hover\:bg-\[\#1E2A40\]:hover,
+[data-theme]:not([data-theme="midnight-blue"]) .hover\:bg-\[\#162033\]:hover,
+[data-theme]:not([data-theme="midnight-blue"]) .hover\:bg-\[\#24324E\]:hover {
+  background-color: var(--theme-surface-hover);
+}
+
+/* Primary & secondary theme accent follow-through */
+[data-theme]:not([data-theme="midnight-blue"]) .bg-blue-600 {
+  background-color: var(--theme-accent);
+}
+
+[data-theme]:not([data-theme="midnight-blue"]) .hover\:bg-blue-500:hover {
+  background-color: var(--theme-accent-hover);
+}
+
+[data-theme]:not([data-theme="midnight-blue"]) .bg-blue-500 {
+  background-color: var(--theme-accent-hover);
+}
+
+[data-theme]:not([data-theme="midnight-blue"]) .bg-blue-400 {
+  background-color: var(--theme-accent-secondary);
+}
+
+[data-theme]:not([data-theme="midnight-blue"]) .text-blue-400 {
+  color: var(--theme-accent-secondary);
+}
+
+[data-theme]:not([data-theme="midnight-blue"]) .text-blue-300,
+[data-theme]:not([data-theme="midnight-blue"]) .hover\:text-blue-300:hover {
+  color: var(--theme-accent-muted);
+}
+
+[data-theme]:not([data-theme="midnight-blue"]) .text-blue-200 {
+  color: var(--theme-accent-text);
+}
+
+[data-theme]:not([data-theme="midnight-blue"]) .border-blue-500,
+[data-theme]:not([data-theme="midnight-blue"]) .focus\:border-blue-500:focus,
+[data-theme]:not([data-theme="midnight-blue"]) .hover\:border-blue-400:hover {
+  border-color: var(--theme-accent-secondary);
+}
+
+[data-theme]:not([data-theme="midnight-blue"]) .border-blue-500\/60 {
+  border-color: color-mix(in srgb, var(--theme-accent-secondary) 60%, transparent);
+}
+
+[data-theme]:not([data-theme="midnight-blue"]) .border-blue-400\/40 {
+  border-color: color-mix(in srgb, var(--theme-accent-secondary) 40%, transparent);
+}
+
+[data-theme]:not([data-theme="midnight-blue"]) .bg-blue-500\/10 {
+  background-color: color-mix(in srgb, var(--theme-accent-secondary) 12%, transparent);
+}
+
+[data-theme]:not([data-theme="midnight-blue"]) .bg-blue-500\/15,
+[data-theme]:not([data-theme="midnight-blue"]) .hover\:bg-blue-500\/15:hover {
+  background-color: color-mix(in srgb, var(--theme-accent-secondary) 16%, transparent);
+}
+
+[data-theme]:not([data-theme="midnight-blue"]) .bg-blue-600\/20,
+[data-theme]:not([data-theme="midnight-blue"]) .hover\:bg-blue-600\/25:hover {
+  background-color: color-mix(in srgb, var(--theme-accent) 22%, transparent);
 }
 
 /* Electron frameless titlebar drag regions */

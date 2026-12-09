@@ -6,6 +6,7 @@
 import { RotateCcw, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { CategoryModal } from './components/CategoryModal';
+import { DashboardView } from './components/DashboardView';
 import { DataBackupModal } from './components/DataBackupModal';
 import { EventModal } from './components/EventModal';
 import type { EventModalState } from './components/EventModal';
@@ -15,6 +16,7 @@ import { KanbanBoardView } from './components/KanbanBoardView';
 import { MonthView } from './components/MonthView';
 import { MusicView } from './components/MusicView';
 import { ScheduleTaskModal } from './components/ScheduleTaskModal';
+import { SettingsModal } from './components/SettingsModal';
 import { Sidebar } from './components/Sidebar';
 import { SprintsView } from './components/SprintsView';
 import { TaskModal } from './components/TaskModal';
@@ -27,6 +29,13 @@ import type {
   RecurrenceFrequency,
   TaskItem,
 } from './types/calendar';
+import { getTodayKey } from './utils/dateUtils';
+import {
+  applyThemeToDocument,
+  getSavedThemeId,
+  saveAndApplyTheme,
+  type PastelThemeId,
+} from './utils/themes';
 
 function CalendarWorkspace() {
   const {
@@ -45,7 +54,26 @@ function CalendarWorkspace() {
     dismissToast,
   } = useCalendar();
 
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarDefaultOpen, setSidebarDefaultOpen] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('tempo-sidebar-default-open') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('tempo-sidebar-default-open') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [themeId, setThemeId] = useState<PastelThemeId>(() => {
+    const initial = getSavedThemeId();
+    applyThemeToDocument(initial);
+    return initial;
+  });
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [eventModal, setEventModal] = useState<EventModalState | null>(null);
   const [taskModal, setTaskModal] = useState<TaskModalState | null>(null);
   const [schedulingTask, setSchedulingTask] = useState<TaskItem | null>(null);
@@ -56,6 +84,20 @@ function CalendarWorkspace() {
   const [backupOpen, setBackupOpen] = useState(false);
   const [createAlbumSignal, setCreateAlbumSignal] = useState(0);
   const [createPactSignal, setCreatePactSignal] = useState(0);
+
+  const handleSelectTheme = useCallback((nextTheme: PastelThemeId) => {
+    setThemeId(nextTheme);
+    saveAndApplyTheme(nextTheme);
+  }, []);
+
+  const handleToggleSidebarDefault = useCallback((val: boolean) => {
+    setSidebarDefaultOpen(val);
+    try {
+      window.localStorage.setItem('tempo-sidebar-default-open', val ? 'true' : 'false');
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
 
   const openNewEvent = useCallback(
     (preset?: {
@@ -147,14 +189,18 @@ function CalendarWorkspace() {
         taskModal ||
         schedulingTask ||
         categoryModal.open ||
-        backupOpen
+        backupOpen ||
+        settingsOpen
       ) {
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
 
       const key = e.key.toLowerCase();
-      if (key === '1') {
+      if (key === '0' || key === 'h') {
+        e.preventDefault();
+        setWorkspaceMode('dashboard');
+      } else if (key === '1') {
         e.preventDefault();
         setWorkspaceMode('calendar');
       } else if (key === '2') {
@@ -174,7 +220,9 @@ function CalendarWorkspace() {
         setWorkspaceMode('experiments');
       } else if (key === 'n') {
         e.preventDefault();
-        if (workspaceMode === 'calendar') {
+        if (workspaceMode === 'dashboard') {
+          openNewEvent({ date: getTodayKey() });
+        } else if (workspaceMode === 'calendar') {
           openNewEvent();
         } else if (workspaceMode === 'music') {
           setCreateAlbumSignal((c) => c + 1);
@@ -218,6 +266,7 @@ function CalendarWorkspace() {
     schedulingTask,
     categoryModal.open,
     backupOpen,
+    settingsOpen,
     workspaceMode,
     setWorkspaceMode,
     setViewMode,
@@ -232,8 +281,11 @@ function CalendarWorkspace() {
       <HeaderBar
         sidebarOpen={sidebarOpen}
         onToggleSidebar={() => setSidebarOpen((s) => !s)}
+        onOpenSettings={() => setSettingsOpen(true)}
         onPrimaryCreate={() => {
-          if (workspaceMode === 'calendar') {
+          if (workspaceMode === 'dashboard') {
+            openNewEvent({ date: getTodayKey() });
+          } else if (workspaceMode === 'calendar') {
             openNewEvent();
           } else if (workspaceMode === 'music') {
             setCreateAlbumSignal((c) => c + 1);
@@ -314,6 +366,13 @@ function CalendarWorkspace() {
                 <span>Retry Connection</span>
               </button>
             </div>
+          ) : workspaceMode === 'dashboard' ? (
+            <DashboardView
+              onOpenNewEvent={(p) => openNewEvent(p)}
+              onSelectEvent={handleSelectEvent}
+              onOpenTaskModal={(t) => openTaskEditor(t)}
+              onScheduleTask={(t) => setSchedulingTask(t)}
+            />
           ) : workspaceMode === 'tasks' ? (
             <TasksView
               onOpenTaskModal={(t) => openTaskEditor(t)}
@@ -450,6 +509,15 @@ function CalendarWorkspace() {
         open={categoryModal.open}
         editingCategory={categoryModal.editing}
         onClose={() => setCategoryModal({ open: false })}
+      />
+      <SettingsModal
+        open={settingsOpen}
+        themeId={themeId}
+        onSelectTheme={handleSelectTheme}
+        sidebarDefaultOpen={sidebarDefaultOpen}
+        onToggleSidebarDefault={handleToggleSidebarDefault}
+        onOpenBackup={() => setBackupOpen(true)}
+        onClose={() => setSettingsOpen(false)}
       />
       <DataBackupModal open={backupOpen} onClose={() => setBackupOpen(false)} />
     </div>

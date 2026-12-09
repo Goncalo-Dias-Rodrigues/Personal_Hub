@@ -15,12 +15,12 @@ export const CATEGORY_COLORS: Record<CategoryColorKey, CategoryColorStyle> = {
   cobalt: {
     key: 'cobalt',
     label: 'Cobalt',
-    swatchClass: 'bg-blue-400',
-    blockClass: 'bg-blue-500/15 border-blue-400/40',
-    hoverBlockClass: 'hover:bg-blue-500/22 hover:border-blue-400/65',
-    titleClass: 'text-blue-50',
-    metaClass: 'text-blue-200/80',
-    monthChipClass: 'bg-blue-500/15 border-blue-400/35 text-blue-100 hover:bg-blue-500/25',
+    swatchClass: 'bg-[#60A5FA]',
+    blockClass: 'bg-[#3B82F6]/15 border-[#60A5FA]/40',
+    hoverBlockClass: 'hover:bg-[#3B82F6]/22 hover:border-[#60A5FA]/65',
+    titleClass: 'text-[#EFF6FF]',
+    metaClass: 'text-[#BFDBFE]/80',
+    monthChipClass: 'bg-[#3B82F6]/15 border-[#60A5FA]/35 text-[#DBEAFE] hover:bg-[#3B82F6]/25',
   },
   emerald: {
     key: 'emerald',
