@@ -34,30 +34,79 @@ jobs:
         shell: bash
         run: npm install --no-package-lock --legacy-peer-deps
 
-      - name: Bump patch version and push release tag
+      - name: Install desktop packager tools
         shell: bash
+        run: npm install --no-save --no-package-lock --legacy-peer-deps electron electron-builder
+
+      - name: Prepare version, build Windows installer, and publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git config core.autocrlf false
           git reset --hard HEAD
           git pull --rebase --autostash origin main
+
           NEW_VER=$(npm version patch --no-git-tag-version | tr -d 'v')
+          export NEW_VER
+          echo "Building version v${NEW_VER}..."
+
+          npm run build
+          ELECTRON_VER=$(node -p "require('./node_modules/electron/package.json').version")
+          npx electron-builder --win nsis --publish never -c.electronVersion="${ELECTRON_VER}" -c.artifactName='Tempo-Setup-${version}.${ext}'
+
+          node -e '
+            const fs = require("fs");
+            const crypto = require("crypto");
+            const path = require("path");
+            const ver = process.env.NEW_VER;
+            const exeName = `Tempo-Setup-${ver}.exe`;
+            const exePath = path.join("release", exeName);
+            const blockmapPath = path.join("release", `${exeName}.blockmap`);
+            if (!fs.existsSync(exePath)) {
+              throw new Error(`Missing installer: ${exePath}`);
+            }
+            const exeBuf = fs.readFileSync(exePath);
+            const sha512 = crypto.createHash("sha512").update(exeBuf).digest("base64");
+            const size = fs.statSync(exePath).size;
+            const blockMapSize = fs.existsSync(blockmapPath) ? fs.statSync(blockmapPath).size : 0;
+            const lines = [
+              `version: ${ver}`,
+              "files:",
+              `  - url: ${exeName}`,
+              `    sha512: ${sha512}`,
+              `    size: ${size}`,
+            ];
+            if (blockMapSize > 0) {
+              lines.push(`    blockMapSize: ${blockMapSize}`);
+            }
+            lines.push(
+              `path: ${exeName}`,
+              `sha512: ${sha512}`,
+              `releaseDate: ${JSON.stringify(new Date().toISOString())}`,
+              ""
+            );
+            const yml = lines.join("\n");
+            fs.writeFileSync(path.join("release", "latest.yml"), yml, "utf8");
+            console.log(yml);
+          '
+
+          ls -lh release
+
           git add package.json
           git commit -m "chore(release): v${NEW_VER} [skip ci]"
           git tag "v${NEW_VER}"
           git push origin HEAD:main
           git push origin "v${NEW_VER}"
 
-      - name: Install desktop packager tools
-        shell: bash
-        run: npm install --no-save --no-package-lock --legacy-peer-deps electron electron-builder
+          ASSETS=("release/Tempo-Setup-${NEW_VER}.exe" "release/latest.yml")
+          if [ -f "release/Tempo-Setup-${NEW_VER}.exe.blockmap" ]; then
+            ASSETS+=("release/Tempo-Setup-${NEW_VER}.exe.blockmap")
+          fi
 
-      - name: Build and publish Windows installer
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          npm run build
-          ELECTRON_VER=$(node -p "require('./node_modules/electron/package.json').version")
-          npx electron-builder --win --publish always -c.electronVersion="${ELECTRON_VER}"
+          gh release create "v${NEW_VER}" \
+            "${ASSETS[@]}" \
+            --title "v${NEW_VER}" \
+            --notes "Release v${NEW_VER}"
