@@ -3,6 +3,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Download,
   Minus,
   PanelLeft,
   Plus,
@@ -26,6 +27,9 @@ interface TempoDesktopBridge {
   close?: () => Promise<void>;
   isMaximized?: () => Promise<boolean>;
   onMaximizedChange?: (cb: (isMaximized: boolean) => void) => () => void;
+  getAppVersion?: () => Promise<string>;
+  restartAndInstallUpdate?: () => Promise<void>;
+  onUpdateDownloaded?: (cb: (info: { version?: string }) => void) => () => void;
 }
 
 function getDesktopBridge(): TempoDesktopBridge | undefined {
@@ -44,6 +48,7 @@ const MODE_TABS: { id: AppWorkspaceMode; label: string }[] = [
   { id: 'board', label: 'Board' },
   { id: 'sprints', label: 'Sprints' },
   { id: 'music', label: 'Music' },
+  { id: 'experiments', label: 'Experiments' },
 ];
 
 const CALENDAR_VIEWS: { id: CalendarViewMode; label: string }[] = [
@@ -72,13 +77,20 @@ export function HeaderBar({
   const desktop = getDesktopBridge();
   const isElectronWindow = Boolean(desktop?.isDesktop);
   const [isMaximized, setIsMaximized] = useState(false);
+  const [appVersion, setAppVersion] = useState('');
+  const [readyUpdateVersion, setReadyUpdateVersion] = useState<string | null>(null);
 
   useEffect(() => {
     if (!desktop?.isDesktop) return;
     desktop.isMaximized?.().then(setIsMaximized).catch(() => {});
-    const unsub = desktop.onMaximizedChange?.(setIsMaximized);
+    desktop.getAppVersion?.().then(setAppVersion).catch(() => {});
+    const unsubMax = desktop.onMaximizedChange?.(setIsMaximized);
+    const unsubUpdate = desktop.onUpdateDownloaded?.((info) => {
+      setReadyUpdateVersion(info?.version || 'new');
+    });
     return () => {
-      unsub?.();
+      unsubMax?.();
+      unsubUpdate?.();
     };
   }, [desktop]);
 
@@ -92,8 +104,23 @@ export function HeaderBar({
             <span className="font-display text-xs font-medium text-slate-300 tracking-wide">
               Tempo
             </span>
+            {appVersion && (
+              <span className="font-mono-tabular text-[10px] text-slate-500">
+                v{appVersion}
+              </span>
+            )}
           </div>
-          <div className="flex items-center electron-no-drag">
+          <div className="flex items-center gap-1 electron-no-drag">
+            {readyUpdateVersion && (
+              <button
+                type="button"
+                onClick={() => desktop?.restartAndInstallUpdate?.()}
+                className="mr-2 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 font-mono-tabular text-[10px] font-medium text-emerald-200 transition-colors"
+              >
+                <Download size={10} />
+                <span>Update v{readyUpdateVersion} ready · Restart</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => desktop?.minimize?.()}
@@ -123,7 +150,7 @@ export function HeaderBar({
       )}
 
       {/* Top Bar Contract: Zone 1 (Brand) — Zone 2 (4 Workspace Modes) — Zone 3 (1 Primary CTA) */}
-      <header className="h-14 px-4 flex items-center justify-between gap-8">
+      <header className="h-14 px-4 flex items-center justify-between gap-4 lg:gap-8">
         <div className="flex items-center gap-3 min-w-0 shrink-0">
           <button
             type="button"
@@ -144,7 +171,7 @@ export function HeaderBar({
 
         <nav
           aria-label="Workspace modes"
-          className="flex items-center gap-6 overflow-x-auto"
+          className="flex items-center gap-4 lg:gap-6 shrink-0"
         >
           {MODE_TABS.map((tab) => {
             const active = workspaceMode === tab.id;
@@ -180,7 +207,9 @@ export function HeaderBar({
                 ? 'New Event'
                 : workspaceMode === 'music'
                   ? 'New Album'
-                  : 'New Task'}
+                  : workspaceMode === 'experiments'
+                    ? 'New Pact'
+                    : 'New Task'}
             </span>
           </button>
         </div>

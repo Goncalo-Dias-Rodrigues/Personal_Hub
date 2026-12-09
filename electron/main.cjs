@@ -1,8 +1,16 @@
 const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
 const path = require('node:path');
 
+let autoUpdater = null;
+try {
+  ({ autoUpdater } = require('electron-updater'));
+} catch {
+  autoUpdater = null;
+}
+
 let mainWindow = null;
 let serverHandle = null;
+let updaterTimer = null;
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
@@ -14,6 +22,65 @@ function getIconPath() {
     return path.join(__dirname, 'assets', 'icon.ico');
   }
   return path.join(__dirname, 'assets', 'icon.png');
+}
+
+function setupAutoUpdater() {
+  if (!autoUpdater || !app.isPackaged) {
+    return;
+  }
+
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.allowPrerelease = false;
+
+  let isChecking = false;
+  let isDownloading = false;
+  let hasDownloadedUpdate = false;
+
+  const runCheck = () => {
+    if (isChecking || isDownloading || hasDownloadedUpdate) return;
+    isChecking = true;
+    autoUpdater
+      .checkForUpdates()
+      .catch(() => {})
+      .finally(() => {
+        isChecking = false;
+      });
+  };
+
+  autoUpdater.on('update-available', () => {
+    isDownloading = true;
+  });
+
+  autoUpdater.on('update-not-available', () => {
+    isDownloading = false;
+  });
+
+  autoUpdater.on('update-downloaded', (info) => {
+    isChecking = false;
+    isDownloading = false;
+    hasDownloadedUpdate = true;
+    if (updaterTimer) {
+      clearInterval(updaterTimer);
+      updaterTimer = null;
+    }
+    mainWindow?.webContents.send('update:downloaded', {
+      version: info?.version || '',
+    });
+  });
+
+  autoUpdater.on('error', (err) => {
+    isChecking = false;
+    isDownloading = false;
+    console.warn('Auto-update check skipped:', err?.message || err);
+  });
+
+  setTimeout(runCheck, 4000);
+
+  if (updaterTimer) {
+    clearInterval(updaterTimer);
+  }
+  updaterTimer = setInterval(runCheck, 2 * 60 * 1000);
 }
 
 async function createDesktopWindow() {
@@ -89,6 +156,8 @@ async function createDesktopWindow() {
   if (mainWindow && !mainWindow.isVisible()) {
     mainWindow.show();
   }
+
+  setupAutoUpdater();
 }
 
 ipcMain.handle('window:minimize', () => {
@@ -111,6 +180,16 @@ ipcMain.handle('window:close', () => {
 
 ipcMain.handle('window:is-maximized', () => {
   return mainWindow ? mainWindow.isMaximized() : false;
+});
+
+ipcMain.handle('app:get-version', () => {
+  return app.getVersion();
+});
+
+ipcMain.handle('update:restart-and-install', () => {
+  if (autoUpdater && app.isPackaged) {
+    autoUpdater.quitAndInstall(false, true);
+  }
 });
 
 app.on('second-instance', () => {

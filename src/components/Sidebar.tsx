@@ -2,15 +2,22 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Compass,
   Database,
+  Eye,
   Plus,
   Search,
   SlidersHorizontal,
   X,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import type { FormEvent } from 'react';
 import { useCalendar } from '../context/CalendarContext';
-import type { CalendarCategory, TaskItem } from '../types/calendar';
+import type {
+  CalendarCategory,
+  EnergyImpact,
+  TaskItem,
+} from '../types/calendar';
 import { CATEGORY_COLORS } from '../utils/categoryColors';
 import {
   addMonths,
@@ -40,6 +47,7 @@ export function Sidebar({
     events,
     tasks,
     categories,
+    pacts,
     anchorDate,
     setAnchorDate,
     searchQuery,
@@ -48,10 +56,14 @@ export function Sidebar({
     setUse24h,
     toggleCategoryVisibility,
     updateTask,
+    checkInPact,
+    createFieldNote,
     setWorkspaceMode,
   } = useCalendar();
 
   const [miniMonthAnchor, setMiniMonthAnchor] = useState(anchorDate);
+  const [quickNote, setQuickNote] = useState('');
+  const [quickEnergy, setQuickEnergy] = useState<EnergyImpact>('fueled');
   const todayKey = getTodayKey();
 
   const miniDays = useMemo(
@@ -105,10 +117,27 @@ export function Sidebar({
       .slice(0, 5);
   }, [tasks, visibleCategoryIds]);
 
+  const activePacts = useMemo(
+    () => pacts.filter((p) => p.status === 'active').slice(0, 3),
+    [pacts]
+  );
+
   const categoryMap = useMemo(
     () => new Map(categories.map((c) => [c.id, c])),
     [categories]
   );
+
+  async function handleQuickFieldNote(e: FormEvent) {
+    e.preventDefault();
+    const clean = quickNote.trim();
+    if (!clean) return;
+    await createFieldNote({
+      text: clean,
+      noteType: 'curiosity',
+      energyImpact: quickEnergy,
+    });
+    setQuickNote('');
+  }
 
   return (
     <aside className="w-[268px] shrink-0 h-full bg-[#0D1320] border-r border-white/[0.08] flex flex-col select-none">
@@ -395,6 +424,122 @@ export function Sidebar({
               ))}
             </ul>
           )}
+        </div>
+
+        <div className="h-px bg-white/[0.07]" />
+
+        {/* Tiny Experiments Companion */}
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-xs font-semibold text-slate-300 tracking-wide flex items-center gap-1.5">
+              <Compass size={13} className="text-emerald-400" />
+              <span>Tiny Experiments</span>
+            </h2>
+            <button
+              type="button"
+              onClick={() => setWorkspaceMode('experiments')}
+              className="text-[11px] text-emerald-400 hover:text-emerald-300 font-medium"
+            >
+              Open Lab
+            </button>
+          </div>
+
+          {activePacts.length === 0 ? (
+            <p className="text-xs text-slate-500">
+              No active Pacts yet.{' '}
+              <button
+                type="button"
+                onClick={() => setWorkspaceMode('experiments')}
+                className="text-emerald-400 hover:text-emerald-300 font-medium"
+              >
+                Start one
+              </button>
+            </p>
+          ) : (
+            <ul className="space-y-1.5">
+              {activePacts.map((pact) => {
+                const todayCi = pact.checkIns.find((c) => c.date === todayKey);
+                return (
+                  <li
+                    key={pact.id}
+                    className="p-2 rounded-md bg-[#111827] border border-white/[0.06] space-y-1.5"
+                  >
+                    <p className="text-xs text-slate-100 truncate" title={pact.statement}>
+                      {pact.action}
+                    </p>
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="font-mono-tabular text-[10px] text-slate-400">
+                        {pact.checkIns.length}/{pact.targetDays}
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            checkInPact(pact.id, { date: todayKey, status: 'done' })
+                          }
+                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium ${
+                            todayCi?.status === 'done'
+                              ? 'bg-emerald-500 text-slate-950'
+                              : 'bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                          }`}
+                        >
+                          <Check size={10} />
+                          <span>Done</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            checkInPact(pact.id, {
+                              date: todayKey,
+                              status: 'skipped-data',
+                            })
+                          }
+                          title="Skip as neutral data"
+                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] ${
+                            todayCi?.status === 'skipped-data'
+                              ? 'bg-slate-200 text-slate-950'
+                              : 'bg-white/[0.05] text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          <Eye size={10} />
+                          <span>Skip</span>
+                        </button>
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+
+          <form onSubmit={handleQuickFieldNote} className="space-y-1.5 pt-1">
+            <input
+              type="text"
+              maxLength={400}
+              value={quickNote}
+              onChange={(e) => setQuickNote(e.target.value)}
+              placeholder="Quick field note..."
+              className="w-full h-8 px-2.5 rounded-md bg-[#141C2B] border border-white/[0.08] text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-500/70"
+            />
+            <div className="flex items-center justify-between gap-1.5">
+              <select
+                aria-label="Field note energy"
+                value={quickEnergy}
+                onChange={(e) => setQuickEnergy(e.target.value as EnergyImpact)}
+                className="h-7 px-2 rounded bg-[#141C2B] border border-white/[0.08] text-[11px] text-slate-300"
+              >
+                <option value="fueled">Fueled</option>
+                <option value="neutral">Neutral</option>
+                <option value="drained">Drained</option>
+              </select>
+              <button
+                type="submit"
+                className="h-7 px-2.5 rounded bg-cyan-600/80 hover:bg-cyan-500 text-[11px] font-medium text-white"
+              >
+                Capture
+              </button>
+            </div>
+          </form>
         </div>
       </div>
 

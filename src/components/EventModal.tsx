@@ -24,6 +24,8 @@ export interface EventModalState {
   initialIsAllDay?: boolean;
   initialTitle?: string;
   initialDescription?: string;
+  initialLinkedPactId?: string;
+  initialRecurrenceFrequency?: RecurrenceFrequency;
 }
 
 interface EventModalProps {
@@ -40,6 +42,7 @@ export function EventModal({
   const {
     categories,
     tasks,
+    pacts,
     createEvent,
     updateEvent,
     deleteEvent,
@@ -56,6 +59,7 @@ export function EventModal({
   const [location, setLocation] = useState('');
   const [description, setDescription] = useState('');
   const [linkedTaskId, setLinkedTaskId] = useState<string>('');
+  const [linkedPactId, setLinkedPactId] = useState<string>('');
   const [frequency, setFrequency] = useState<RecurrenceFrequency>('none');
   const [interval, setInterval] = useState(1);
   const [endMode, setEndMode] = useState<'never' | 'date' | 'count'>('never');
@@ -83,6 +87,7 @@ export function EventModal({
       setLocation(ev.location || '');
       setDescription(ev.description || '');
       setLinkedTaskId(ev.linkedTaskId || '');
+      setLinkedPactId(ev.linkedPactId || '');
       setFrequency(ev.recurrence.frequency);
       setInterval(ev.recurrence.interval || 1);
       if (ev.recurrence.endDate) {
@@ -109,7 +114,8 @@ export function EventModal({
       setLocation('');
       setDescription(state.initialDescription ?? '');
       setLinkedTaskId('');
-      setFrequency('none');
+      setLinkedPactId(state.initialLinkedPactId ?? '');
+      setFrequency(state.initialRecurrenceFrequency ?? 'none');
       setInterval(1);
       setEndMode('never');
       setEndDate('');
@@ -175,6 +181,7 @@ export function EventModal({
       isAllDay,
       categoryId: categoryId || categories[0]?.id || 'cat-focus',
       linkedTaskId: effectiveTaskId,
+      linkedPactId: linkedPactId || null,
       recurrence: {
         frequency,
         interval: Math.max(1, Math.min(52, Number(interval) || 1)),
@@ -581,6 +588,27 @@ export function EventModal({
                       </option>
                     ))}
                 </select>
+              )}
+
+              {pacts.length > 0 && (
+                <div className="pt-2 border-t border-white/[0.06] flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-slate-400 shrink-0">
+                    Linked Pact
+                  </span>
+                  <select
+                    aria-label="Link experiment pact"
+                    value={linkedPactId}
+                    onChange={(e) => setLinkedPactId(e.target.value)}
+                    className="h-8 px-2 rounded-md bg-[#111827] border border-white/[0.08] text-xs text-slate-200 max-w-[260px]"
+                  >
+                    <option value="">None</option>
+                    {pacts.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.statement.slice(0, 60)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               )}
             </div>
 

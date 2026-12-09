@@ -19,8 +19,7 @@ import {
 } from '../utils/recurrence';
 
 const HOUR_HEIGHT = 64; // px per hour
-const GRID_HEIGHT = HOUR_HEIGHT * 24;
-const HOURS = Array.from({ length: 24 }, (_, i) => i);
+const DEFAULT_START_HOUR = 7;
 
 interface TimeGridViewProps {
   mode: 'day' | 'week';
@@ -93,6 +92,13 @@ export function TimeGridView({
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const columnsContainerRef = useRef<HTMLDivElement | null>(null);
 
+  const [showEarlyHours, setShowEarlyHours] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('tempo-show-early-hours') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [dragOp, setDragOp] = useState<DragOperation | null>(null);
   const [pendingRecurring, setPendingRecurring] =
     useState<PendingRecurringMove | null>(null);
@@ -101,7 +107,24 @@ export function TimeGridView({
     return now.getHours() * 60 + now.getMinutes();
   });
 
+  const startHour = showEarlyHours ? 0 : DEFAULT_START_HOUR;
+  const startMinutesOffset = startHour * 60;
+  const visibleMinutes = (24 - startHour) * 60;
+  const hours = useMemo(
+    () => Array.from({ length: 24 - startHour }, (_, i) => startHour + i),
+    [startHour]
+  );
+  const gridHeight = hours.length * HOUR_HEIGHT;
+
   const todayKey = getTodayKey();
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('tempo-show-early-hours', String(showEarlyHours));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [showEarlyHours]);
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -113,7 +136,7 @@ export function TimeGridView({
 
   useEffect(() => {
     if (scrollContainerRef.current) {
-      scrollContainerRef.current.scrollTop = 7.5 * HOUR_HEIGHT;
+      scrollContainerRef.current.scrollTop = 0;
     }
   }, [mode]);
 
@@ -195,6 +218,13 @@ export function TimeGridView({
     return map;
   }, [filteredEvents, visibleDays]);
 
+  const earlyHiddenCount = useMemo(() => {
+    if (showEarlyHours) return 0;
+    return filteredEvents.filter(
+      (e) => !e.isAllDay && e.startMinutes < startMinutesOffset
+    ).length;
+  }, [filteredEvents, showEarlyHours, startMinutesOffset]);
+
   const hasAllDayOrDueStrip = useMemo(() => {
     for (const day of visibleDays) {
       if ((eventsByDay.get(day)?.allDay.length ?? 0) > 0) return true;
@@ -211,8 +241,11 @@ export function TimeGridView({
       if (!container) return 540;
       const rect = container.getBoundingClientRect();
       const relY = clientY - rect.top;
-      const rawMinutes = (relY / GRID_HEIGHT) * 1440;
-      return Math.max(0, Math.min(1440, snapMinutes(rawMinutes, 15)));
+      const rawMinutes = startMinutesOffset + (relY / gridHeight) * visibleMinutes;
+      return Math.max(
+        startMinutesOffset,
+        Math.min(1440, snapMinutes(rawMinutes, 15))
+      );
     }
 
     function getColIndexFromClientX(clientX: number): number {
@@ -239,10 +272,10 @@ export function TimeGridView({
             prev.moved ||
             Math.hypot(e.clientX - prev.startX, e.clientY - prev.startY) > 5;
           const dy = e.clientY - prev.startY;
-          const deltaMins = snapMinutes((dy / GRID_HEIGHT) * 1440, 15);
+          const deltaMins = snapMinutes((dy / gridHeight) * visibleMinutes, 15);
           const duration = prev.origEnd - prev.origStart;
           const clampedDelta = Math.max(
-            -prev.origStart,
+            startMinutesOffset - prev.origStart,
             Math.min(1440 - duration - prev.origStart, deltaMins)
           );
           const nextCol = getColIndexFromClientX(e.clientX);
@@ -349,7 +382,16 @@ export function TimeGridView({
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
     };
-  }, [dragOp, visibleDays, onCreateRange, onSelectEvent, updateEvent]);
+  }, [
+    dragOp,
+    visibleDays,
+    onCreateRange,
+    onSelectEvent,
+    updateEvent,
+    gridHeight,
+    startMinutesOffset,
+    visibleMinutes,
+  ]);
 
   function handleSlotPointerDown(
     e: ReactPointerEvent<HTMLDivElement>,
@@ -361,8 +403,11 @@ export function TimeGridView({
     const rect = container.getBoundingClientRect();
     const relY = e.clientY - rect.top;
     const anchorMins = Math.max(
-      0,
-      Math.min(1425, snapMinutes((relY / GRID_HEIGHT) * 1440, 15))
+      startMinutesOffset,
+      Math.min(
+        1425,
+        snapMinutes(startMinutesOffset + (relY / gridHeight) * visibleMinutes, 15)
+      )
     );
     setDragOp({
       kind: 'create',
@@ -397,10 +442,26 @@ export function TimeGridView({
       {/* Sticky Day Column Headers */}
       <div className="shrink-0 border-b border-white/[0.08] bg-[#0B101B]">
         <div className="flex">
-          <div className="w-16 shrink-0 border-r border-white/[0.06] flex items-end justify-end pr-2.5 pb-2">
-            <span className="font-mono-tabular text-[10px] text-slate-500">
-              LOCAL
-            </span>
+          <div className="w-16 shrink-0 border-r border-white/[0.06] flex flex-col items-end justify-end pr-2 pb-1.5 gap-0.5">
+            <button
+              type="button"
+              onClick={() => setShowEarlyHours((prev) => !prev)}
+              title={
+                showEarlyHours
+                  ? 'Hide 00:00–07:00 early hours'
+                  : 'Show 00:00–07:00 early hours'
+              }
+              aria-pressed={showEarlyHours}
+              className={`font-mono-tabular text-[10px] px-1.5 py-0.5 rounded border transition-colors ${
+                showEarlyHours
+                  ? 'bg-blue-500/20 border-blue-400/50 text-blue-200'
+                  : earlyHiddenCount > 0
+                    ? 'bg-amber-500/15 border-amber-400/40 text-amber-200'
+                    : 'bg-white/[0.04] border-white/[0.08] text-slate-400 hover:text-slate-100'
+              }`}
+            >
+              {showEarlyHours ? '00–24h' : '07–24h'}
+            </button>
           </div>
 
           <div
@@ -589,21 +650,25 @@ export function TimeGridView({
         </div>
       )}
 
-      {/* Scrollable 24-Hour Time Grid */}
+      {/* Scrollable Time Grid (07:00–24:00 by default, or full 24h when toggled) */}
       <div
         ref={scrollContainerRef}
         className="flex-1 overflow-y-auto overflow-x-hidden relative"
       >
-        <div className="flex relative" style={{ height: `${GRID_HEIGHT}px` }}>
+        <div className="flex relative" style={{ height: `${gridHeight}px` }}>
           <div className="w-16 shrink-0 border-r border-white/[0.06] bg-[#090D16] relative">
-            {HOURS.map((hour) => (
+            {hours.map((hour) => (
               <div
                 key={hour}
                 style={{ height: `${HOUR_HEIGHT}px` }}
                 className="relative pr-2.5 flex justify-end"
               >
-                {hour > 0 && (
-                  <span className="font-mono-tabular text-[11px] text-slate-500 -translate-y-2">
+                {(hour > 0 || startHour > 0) && (
+                  <span
+                    className={`font-mono-tabular text-[11px] text-slate-500 ${
+                      hour === startHour ? 'mt-0.5' : '-translate-y-2'
+                    }`}
+                  >
                     {formatHourLabel(hour, use24h)}
                   </span>
                 )}
@@ -619,7 +684,7 @@ export function TimeGridView({
             }}
           >
             <div className="absolute inset-0 pointer-events-none">
-              {HOURS.map((hour) => (
+              {hours.map((hour) => (
                 <div
                   key={hour}
                   style={{ height: `${HOUR_HEIGHT}px` }}
@@ -668,9 +733,13 @@ export function TimeGridView({
                     isToday ? 'bg-blue-500/[0.02]' : ''
                   }`}
                 >
-                  {isToday && (
+                  {isToday && nowMinutes >= startMinutesOffset && (
                     <div
-                      style={{ top: `${(nowMinutes / 1440) * 100}%` }}
+                      style={{
+                        top: `${
+                          ((nowMinutes - startMinutesOffset) / visibleMinutes) * 100
+                        }%`,
+                      }}
                       className="absolute inset-x-0 z-20 pointer-events-none flex items-center"
                     >
                       <span className="w-2.5 h-2.5 -ml-1.5 rounded-full bg-amber-400 shadow-sm shadow-amber-500/40" />
@@ -681,9 +750,17 @@ export function TimeGridView({
                   {createGhost && (
                     <div
                       style={{
-                        top: `${(createGhost.start / 1440) * 100}%`,
+                        top: `${
+                          ((Math.max(startMinutesOffset, createGhost.start) -
+                            startMinutesOffset) /
+                            visibleMinutes) *
+                          100
+                        }%`,
                         height: `${Math.max(
-                          ((createGhost.end - createGhost.start) / 1440) * 100,
+                          ((createGhost.end -
+                            Math.max(startMinutesOffset, createGhost.start)) /
+                            visibleMinutes) *
+                            100,
                           1.2
                         )}%`,
                       }}
@@ -697,11 +774,21 @@ export function TimeGridView({
                     </div>
                   )}
 
-                  {moveGhost && (
+                  {moveGhost && moveGhost.end > startMinutesOffset && (
                     <div
                       style={{
-                        top: `${(moveGhost.start / 1440) * 100}%`,
-                        height: `${((moveGhost.end - moveGhost.start) / 1440) * 100}%`,
+                        top: `${
+                          ((Math.max(startMinutesOffset, moveGhost.start) -
+                            startMinutesOffset) /
+                            visibleMinutes) *
+                          100
+                        }%`,
+                        height: `${
+                          ((moveGhost.end -
+                            Math.max(startMinutesOffset, moveGhost.start)) /
+                            visibleMinutes) *
+                          100
+                        }%`,
                       }}
                       className="absolute inset-x-1 z-30 rounded-md bg-blue-500/30 border border-dashed border-blue-300 px-2 py-1 pointer-events-none"
                     >
@@ -728,10 +815,21 @@ export function TimeGridView({
                     const effectiveEnd = isBeingResized
                       ? dragOp.currentEnd
                       : event.endMinutes;
-                    const durationMins = effectiveEnd - event.startMinutes;
+                    if (effectiveEnd <= startMinutesOffset) {
+                      return null;
+                    }
+                    const clampedStart = Math.max(
+                      startMinutesOffset,
+                      event.startMinutes
+                    );
+                    const durationMins = effectiveEnd - clampedStart;
 
-                    const topPct = (event.startMinutes / 1440) * 100;
-                    const heightPct = Math.max((durationMins / 1440) * 100, 1.3);
+                    const topPct =
+                      ((clampedStart - startMinutesOffset) / visibleMinutes) * 100;
+                    const heightPct = Math.max(
+                      (durationMins / visibleMinutes) * 100,
+                      1.3
+                    );
                     const widthPct = 100 / totalColumns;
                     const leftPct = columnIndex * widthPct;
 

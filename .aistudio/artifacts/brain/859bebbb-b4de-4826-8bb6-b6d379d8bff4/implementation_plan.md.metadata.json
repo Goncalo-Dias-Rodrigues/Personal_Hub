@@ -1,6 +1,6 @@
 {
-  "summary": "Implementation plan for adding 0-10 album ratings, starred favourite songs, and a sortable Rankings view inside Tempo's Music workspace.",
-  "updatedAt": "2026-12-07T17:26:49.777349671Z",
-  "requestFeedback": true,
-  "userFacing": true
+  "summary":  "Implementation plan for the Tiny Experiments workspace implementing Anne-Laure Le Cunff's full framework (Cognitive Scripts, Field Notes, PACT, Chronos/Kairos & Resistance Triple-Check, Plus-Minus-Next, Learn in Public Markdown export) with a GitHub-style Curiosity Heatmap, an evolving Tiny City, and Calendar/Tasks/Sidebar integration.",
+  "updatedAt":  "2026-12-08T17:34:41.617485057Z",
+  "requestFeedback":  true,
+  "userFacing":  true
 }

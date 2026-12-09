@@ -12,4 +12,11 @@ contextBridge.exposeInMainWorld('tempoDesktop', {
     ipcRenderer.on('window:maximized-change', handler);
     return () => ipcRenderer.removeListener('window:maximized-change', handler);
   },
+  getAppVersion: () => ipcRenderer.invoke('app:get-version'),
+  restartAndInstallUpdate: () => ipcRenderer.invoke('update:restart-and-install'),
+  onUpdateDownloaded: (callback) => {
+    const handler = (_event, info) => callback(info);
+    ipcRenderer.on('update:downloaded', handler);
+    return () => ipcRenderer.removeListener('update:downloaded', handler);
+  },
 });

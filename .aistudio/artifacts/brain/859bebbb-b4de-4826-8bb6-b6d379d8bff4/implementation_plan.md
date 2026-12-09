@@ -1,23 +1,26 @@
-# Music Ratings, Starred Songs & Album Rankings
+# Tiny Experiments Workspace & Living Lab
 
-Extend Tempo's **Music** workspace so you can rate any album from **0 to 10** (with decimal precision), star favourite songs directly inside **Liked Songs**, and explore all your albums in a dedicated **Rankings** view ordered by rating, date listened, starred/liked counts, or artist/title.
+Integrate Anne-Laure Le Cunff’s complete **Tiny Experiments** philosophy and toolkit into Tempo via a dedicated **Experiments** top-bar tab plus an always-accessible **Sidebar** companion—combining self-anthropology, PACT commitments, mindful energy alignment, reflection loops, Obsidian Markdown exports, a GitHub-style curiosity contribution grid, and an evolving anti-fragile Tiny City.
 
 ## User Review & Critical Decisions
 
-> [!IMPORTANT] All storage, formatting, precision, and sorting rules confirmed in your answers are reflected directly below.
+> [!IMPORTANT] All placement, gamification, and cross-workspace integration choices confirmed during clarification are built into this plan.
 
-- **Confirmed — Rating Stored in Album Note**: Album ratings (`0` to `10` with decimal support such as `8.5`) are written directly inside each album's Markdown note as a `Rating: 8.5/10` line below `[[Artist Name]]` (omitted when unrated so existing notes stay clean until rated).
-- **Confirmed — Starred Songs on Liked Songs Lines**: Starring a favourite track prepends a `★` marker on that bullet line (`- ★ Song Title` or `- ★ [[Song Title]]`), preserving wikilinks and remaining immediately readable inside Obsidian.
-- **Confirmed — Flexible Decimal Precision**: Supports any decimal from `0` to `10` via a numeric input paired with a quick slider and clear/reset control.
-- **Confirmed — Ordered Albums Tab (`Rankings`)**: Adds a dedicated **Rankings** sub-tab inside the **Music** view supporting sorting by rating (highest/lowest), date listened (newest/oldest), most starred or liked songs, and alphabetical order by album title or artist.
+- **Confirmed — Dual Placement (`Both`)**: Adds a dedicated **Experiments** workspace tab to Tempo’s top bar alongside an **Active Pacts & Quick Field Note** companion block inside the persistent left Sidebar.
+- **Confirmed — Dual Gamification (`GitHub Grid + Evolving Tiny City`)**: Pairs a GitHub-style daily curiosity contribution grid with a custom-illustrated, evolving **Tiny City** whose districts grow as you gather data points—designed strictly without streak-shaming or decay when you pause or pivot.
+- **Confirmed — Calendar, Tasks & Obsidian Integration**: Lets you schedule any Pact onto your Calendar as recurring or single time blocks, create linked Tasks, and export Field Notes, Pacts, and Plus-Minus-Next reviews as clean Obsidian-ready Markdown.
 
 ---
 
 ## 1. Overview & Core Concept
 
-- **What It Does**: Turns your Obsidian Music vault into a personal rating & discovery catalog without leaving plain-text Markdown. Every rating and `★` favourite song lives natively inside your `.md` files and immediately feeds a sortable **Rankings** view inside Tempo.
-- **Target Audience & Context**: Designed for logging albums after listening and quickly answering questions like *"What were my highest-rated albums this year?"* or *"Which albums had the most ★ standout tracks?"*
-- **Key Value**: Zero proprietary database lock-in—Obsidian notes remain human-readable while Tempo provides instant ranking tables, decimal scoring, and one-click favourite toggles.
+- **What It Does**: Replaces anxiety-driven linear goals with a complete scientific playground for personal growth implementing all four movements of *Tiny Experiments*:
+  1. **PACT (Commit to Curiosity)**: Notice and unlearn limiting **Cognitive Scripts** (`Sequel`, `Crowd-Pleaser`, `Epic`), capture live **Field Notes**, and launch small input-based Pacts (*"I will [action] for [duration]"*) evaluated neutrally as yes/no data.
+  2. **ACT (Mindful Productivity)**: Match work to **Kairos** flow/energy states instead of rigid **Chronos** clock pressure, and use the **Head / Heart / Hand Resistance Triple-Check** whenever procrastination appears.
+  3. **REACT (Collaborate with Uncertainty)**: Close every week or Pact with **Plus / Minus / Next** (`+` / `-` / `→`) reflections and a deliberate **Growth Loop** decision (**Persist**, **Pause**, or **Pivot**).
+  4. **IMPACT (Grow with the World)**: Turn completed experiments and observations into clean **Learn in Public** summaries and Markdown notes ready for Obsidian.
+- **Target Audience & Context**: Built as your daily personal growth lab inside Tempo, seamlessly bridging curiosity experiments with real time-blocking and To-Do execution.
+- **Key Value**: Every missed day or moment of resistance produces insight instead of guilt—and every curious observation visibly expands your Curiosity Grid and Tiny City.
 
 ---
 
@@ -25,41 +28,50 @@ Extend Tempo's **Music** workspace so you can rate any album from **0 to 10** (w
 
 ### Key User Flows
 
-1. **Rating an Album & Starring Favourite Songs**:
-   - In the **Album Template** editor (creating a new album or editing an existing one), a clean **Album Rating (0–10)** control lets you type any decimal score (e.g., `8.5`, `9.4`), scrub a `0–10` range slider in `0.1` steps, or clear the rating back to unrated.
-   - Inside **Liked Songs**, every track row now includes a crisp interactive **★ Star** toggle button right beside the existing `[[ ]]` wikilink button. Toggling a star highlights the track in warm amber and updates the live Markdown preview (`- ★ Song`) immediately.
-   - Saving writes the updated `Rating:` line and `★` bullets straight to `Álbuns/<Album>.md` while keeping all cross-links (`Álbuns.md`, `Artistas/<Artist>.md`, `Artistas.md`) intact.
-2. **Browsing the New `Rankings` Sub-Tab**:
-   - Inside **Music**, the segmented workspace switcher becomes **Álbuns | Ouvi | Para Ouvir | Rankings**.
-   - Selecting **Rankings** opens a full-width, high-density ordered album table/list view with:
-     - **Sort Standard Selector**: `Highest Rated`, `Lowest Rated`, `Newest Listened`, `Oldest Listened`, `Most Starred Songs`, `Most Liked Songs`, `Album (A–Z)`, and `Artist (A–Z)`.
-     - **Quick Filters**: `All Albums`, `Rated Only`, and `Has ★ Favourites`, combined with the live search bar.
-     - **Ordered Rows**: Rank index (`#1`, `#2`, ...), Album Title, `[[Artist]]`, `DD/MM/YYYY` date, starred `★` count + liked count, decimal rating (`8.5 / 10` highlighted by score tier), and quick actions to **Edit / Rate** or **Schedule Listen**.
-     - Clicking any row opens it straight in the **Album Template** editor (or switches back to the editor) so you can adjust its score or star tracks on the spot.
+1. **Sidebar Quick Capture (Always Available in Calendar, Tasks, Music, etc.)**:
+   - At a glance inside the left Sidebar, check off today’s active **Pacts** (`Done today` or `Log friction`) or capture a 1-line **Field Note** tagged with energy (`Fueled +`, `Neutral`, `Drained -`) without losing your place.
+2. **Cognitive Scripts & Field Notes (Self-Anthropology)**:
+   - Inside the **Experiments → Field Notes & Scripts** sub-view, log time-stamped observations capturing curiosity sparks, moods, and energy shifts, plus log limiting **Cognitive Scripts** (`Sequel`, `Crowd-Pleaser`, `Epic`) with a guided prompt that reframes each script into an open hypothesis and 1-click **Turn into Pact**.
+3. **Launching & Running a PACT**:
+   - Guided **Pact Builder** enforces `"I will [action] for [duration]"` (with Purposeful, Actionable, Continuous, Trackable checks, target cadence/repetitions, and preferred **Kairos** energy window).
+   - Each active Pact card lets you mark today’s completion, click **Feeling Resistance?** to open the **Head / Heart / Hand** diagnostic modal (which suggests concrete adjustments like clarifying the step, shrinking the Pact, or rescheduling to a better Kairos hour), schedule blocks to your **Calendar**, or spawn linked **Tasks**.
+   - When a Pact’s duration concludes, a **Growth Loop Review** prompts you to **Persist**, **Pause**, or **Pivot** cleanly.
+4. **Plus-Minus-Next & Learn in Public**:
+   - Structured 3-column **Plus (+) / Minus (-) / Next (→)** reflection studio for weekly check-ins or completed Pacts, where any `Next (→)` item can immediately pre-fill a new Pact.
+   - **Learn in Public Exporter** formats selected Pacts, Field Notes, and Plus-Minus-Next reviews into clean Markdown (copy to clipboard, download `.md`, or save directly to a chosen Obsidian folder).
+5. **Curiosity Heatmap & Evolving Tiny City**:
+   - **GitHub-Style Curiosity Contribution Grid**: Shows 52 weeks (or responsive rolling months) of daily experimental activity—counting Pact reps, Field Notes, Resistance reframes, and Reflections equally so even "paused" or reflective days glow positively.
+   - **Tiny City (Living Lab SVG Diorama)**: An interactive dark-mode architectural cityscape featuring four evolving districts tied directly to the book’s four pillars:
+     - **Observatory District** (grows from Field Notes & Script unlearning)
+     - **Workshop Quarter** (grows from Active & Completed Pacts)
+     - **Kairos Conservatory** (grows from Energy Alignment & Resistance reframes)
+     - **Public Agora & Archive** (grows from Plus-Minus-Next & Learn in Public shares)
+     - Clicking any district reveals its current milestone, contributing habits, and unlocks next architectural details—with **zero decay or lost buildings** if you take breaks.
 
 ### Visual Identity & Theme
 
-- **Aesthetic Direction**: Preserves Tempo's dark-slate high-contrast palette (`#090D16` canvas, `#0D1320` / `#111827` panels, `#3B82F6` primary accent, warm `#F59E0B` amber reserved strictly for `★` starred tracks and rating highlights).
-- **Tabular Numerals & Zero-Pill Discipline**:
-  - All ranks (`01`, `02`), decimal ratings (`8.5/10`), dates (`18/08/2026`), and track/star counts use `tabular-nums` (`font-mono-tabular`) so columns align cleanly without jitter.
-  - Metadata remains unboxed text with `·` separators rather than rounded pill badges, and cards maintain single-elevation hairline borders (`border-white/[0.08]`).
+- **Aesthetic Direction**: Shares Tempo’s crisp dark-slate instrument aesthetic (`#090D16` canvas, `#0D1320` / `#111827` single-elevation surfaces, `1px` hairline borders `border-white/[0.08]`, `#3B82F6` primary action accent) enriched with restrained semantic tones for experimental states (`#10B981` emerald for curiosity activity & fueled energy, `#F59E0B` amber for Kairos insights, `#8B5CF6` soft violet for reflection & scripts).
+- **Zero-Pill & Tabular Numerals Discipline**:
+  - Top bar preserves a clean single-line layout: `Tempo — [Calendar | Tasks | Board | Sprints | Music | Experiments] — [New Pact]`.
+  - All Pact durations, contribution counts, city district levels, and timestamps use `tabular-nums` (`font-mono-tabular`).
+  - Metadata (script type, energy state, Kairos tag, growth loop status) renders as quiet unboxed text with `·` separators instead of pill badges or thick left borders.
 
 ---
 
 ## 3. Key Product Decisions & Trade-Offs
 
-- **Decision 1: Plain-Text `Rating: X/10` Line Below Artist vs. YAML Frontmatter**
-  - *Chosen Approach*: Place `Rating: X/10` right beneath `[[Artist Name]]` (and omit the line when unrated).
-  - *Why*: Matches your existing ultra-clean plain-text album note header (`DD/MM/YYYY` + `[[Artist]]`) without introducing YAML fences or altering existing unrated album notes.
-  - *Alternatives Considered*: YAML frontmatter or separate JSON storage; rejected per your preference to store ratings visibly inside the Markdown file itself.
+- **Decision 1: Zero-Guilt Gamification (`Curiosity Grid + Anti-Fragile Tiny City`)**
+  - *Chosen Approach*: Reward *all* forms of experimental engagement (logging a Field Note, reframing resistance, completing a Pact day, writing a Plus-Minus-Next review) without harsh "broken streak" resets or city decay.
+  - *Why*: Anne-Laure Le Cunff explicitly critiques rigid streak perfectionism; rewarding curiosity and neutral data-gathering keeps you returning sustainably rather than quitting after a missed day.
+  - *Alternatives Considered*: Traditional punitive habit streaks; rejected because they trigger the exact binary failure anxiety the book aims to dissolve.
 
-- **Decision 2: Inline `★` Prefix in `Liked Songs:` vs. Separate Section**
-  - *Chosen Approach*: Mark starred tracks directly as `- ★ Song` (or `- ★ [[Song]]`) inside `Liked Songs:`, and cleanly parse both `★` and optional `⭐` prefixes.
-  - *Why*: Keeps every album's tracklist in one place, makes favourites immediately scannable in Obsidian, and preserves `[[wikilink]]` compatibility.
+- **Decision 2: Unified Local Persistence Alongside Calendar & Tasks**
+  - *Chosen Approach*: Store Pacts, daily check-ins, Field Notes, Cognitive Scripts, Resistance logs, and Plus-Minus-Next reviews inside Tempo’s existing atomic local data store, while also exporting clean `.md` notes for Obsidian.
+  - *Why*: Keeps Pact-to-Calendar scheduling, Pact-to-Task links, and local JSON backup/restore 100% unified and instantaneous.
 
-- **Decision 3: Dedicated `Rankings` Mode Inside Music**
-  - *Chosen Approach*: Keep **Álbuns | Ouvi | Para Ouvir** paired with the split Template Editor for fast entry, and give **Rankings** the full content width for scanning, filtering, and comparing ordered albums.
-  - *Why*: Multi-column ranking data (rank, score, artist, date, starred tracks) reads much more cleanly in a full-width ordered table than inside a narrow sidebar list.
+- **Decision 3: Interactive Inline SVG City vs. Heavy 3D Canvas**
+  - *Chosen Approach*: Craft a crisp, layered architectural SVG Tiny City diorama that reacts smoothly to state changes (`transform` / `opacity` transitions) and works reliably inside both web and Electron desktop builds.
+  - *Why*: Zero WebGL overhead, sharp rendering at any DPI, and instant interactive inspection of each district.
 
 ---
 
@@ -69,42 +81,38 @@ Extend Tempo's **Music** workspace so you can rate any album from **0 to 10** (w
 
 ```
 ┌──────────────────────────────────────────────────────────────────────┐
-│ Music Workspace Sub-Tabs: Álbuns | Ouvi | Para Ouvir | Rankings      │
-└───────────────────────────────┬──────────────────────┬───────────────┘
-                                │                      │
-               ┌────────────────▼────────┐   ┌─────────▼──────────────┐
-               │ Split Browser & Editor  │   │ Full-Width Rankings    │
-               │  ├─ Decimal Rating 0–10 │   │  ├─ 8 Sort Standards   │
-               │  ├─ Liked Songs + ★     │   │  ├─ Rated / ★ Filters  │
-               │  └─ Live .md Preview    │   │  └─ Edit / Schedule    │
-               └────────────────┬────────┘   └─────────┬──────────────┘
-                                │                      │
-                                └──────────┬───────────┘
-                                           ▼ HTTP /api/music/albums
-┌──────────────────────────────────────────────────────────────────────┐
-│ Local Music Vault Service                                            │
-│  ├─ Parses Rating: X/10 & - ★ track lines                            │
-│  ├─ Validates rating ∈ [0, 10] & starred song flags                  │
-│  └─ Atomically writes Álbuns/<Album>.md + preserves cross-links      │
-└──────────────────────────────────────────────────────────────────────┘
+│ Top Bar: Tempo — Calendar | Tasks | Board | Sprints | Music | Exp.   │
+└──────────────┬───────────────────────────────────────┬───────────────┘
+               │                                       │
+┌──────────────▼──────────────┐       ┌────────────────▼───────────────┐
+│ Left Sidebar Companion      │       │ Experiments Workspace          │
+│  ├─ Active Pacts Check-In   │       │  ├─ Tiny City + Curiosity Grid │
+│  └─ Quick Field Note Input  │       │  ├─ Pacts & Growth Loops       │
+└──────────────┬──────────────┘       │  ├─ Field Notes & Scripts      │
+               │                      │  ├─ Resistance Triple-Check    │
+               │                      │  └─ Plus-Minus-Next & Export   │
+               └──────────┬───────────┴────────────────┬───────────────┘
+                          │                            │
+               ┌──────────▼──────────┐      ┌──────────▼───────────────┐
+               │ Tempo Local Store   │      │ Calendar & Tasks Sync    │
+               │  ├─ Pacts & Logs    │      │  ├─ Schedule Pact Block  │
+               │  ├─ Field Notes     │      │  ├─ Create Linked Task   │
+               │  ├─ Scripts & Loops │      │  └─ Markdown / Obsidian  │
+               │  └─ Reflections     │      │     Export (.md)         │
+               └─────────────────────┘      └──────────────────────────┘
 ```
 
-### Data Model & Template Grammar
+### Data Model & Lifecycle
 
-- **Album Rating (`rating?: number`)**: Optional numeric rating in `[0, 10]` (rounded cleanly up to 2 decimal places if needed, formatted naturally e.g. `8.5` or `10`). Serialized as `Rating: <value>/10` on line 3 of `Álbuns/<Album>.md` when present.
-- **Liked Song Item (`{ title: string; wikilink: boolean; starred?: boolean }`)**: Serialized as `- ★ [[Title]]` / `- ★ Title` when `starred` is true, and `- [[Title]]` / `- Title` otherwise.
-- **Sort Standards**: Client-side deterministic sorting across all parsed albums supporting:
-  1. `rating-desc` (Highest Rated, unrated last)
-  2. `rating-asc` (Lowest Rated, unrated last)
-  3. `date-desc` (Newest `DD/MM/YYYY` listened first)
-  4. `date-asc` (Oldest `DD/MM/YYYY` listened first)
-  5. `starred-desc` (Most `★` favourite songs)
-  6. `liked-desc` (Most liked songs)
-  7. `title-asc` (Album title `A–Z`)
-  8. `artist-asc` (Artist name `A–Z`)
+- **Pact (`ExperimentPact`)**: Title/formula (`"I will [action] for [duration]"`), action verb, duration label & target days, frequency (`daily` | `weekdays` | `custom`), **Kairos** energy mode (`deep` | `gentle` | `social`), optional Cognitive Script link, status (`active` | `paused` | `completed` | `pivoted`), Growth Loop decision, and daily check-in log (`done` | `skipped-data` with optional note).
+- **Field Note (`FieldNote`)**: Timestamped observation (`date`, `time`), text, type (`curiosity` | `mood` | `energy` | `insight`), energy impact (`fueled` | `neutral` | `drained`), and optional link to an active Pact.
+- **Cognitive Script (`CognitiveScript`)**: Script category (`sequel` | `crowd-pleaser` | `epic`), limiting belief text, curiosity reframe, and optional converted Pact ID.
+- **Resistance Log (`ResistanceCheckIn`)**: Triggered on a Pact or Task capturing the **Head / Heart / Hand** signal, root friction note, and chosen tiny adjustment.
+- **Plus-Minus-Next (`PlusMinusNextEntry`)**: Period or Pact reflection storing `plus[]`, `minus[]`, `next[]`, and a generated **Learn in Public** Markdown summary.
+- **City & Grid Progression**: Computed deterministically from your real logs (zero fabricated scores): each check-in, observation, script reframe, resistance check-in, and reflection increments daily contribution intensity and evolves the four Tiny City districts across progressive tiers.
 
 ### Security Safeguards
 
-- **Strict Server-Side Bounds & Filename Confinement**: Ratings are strictly validated to finite numbers in `[0, 10]`, track titles are stripped of control/newline injection characters, and every file path remains confined inside the configured Music vault directory.
-- **Atomic File Writes**: All updated album Markdown notes and cross-linked index files continue writing through serialized temporary-file atomic replacements to protect existing vault data.
-- **Safe Text Rendering**: Parsed ratings, starred indicators, and track titles render strictly through React text bindings with zero raw HTML injection.
+- **Server-Side Input Validation & Bounded Payloads**: All Pacts, Field Notes, Scripts, Resistance check-ins, and Plus-Minus-Next entries are strictly validated and length-bounded on the server before saving via serialized atomic disk writes.
+- **Confined Markdown Export Paths**: Any optional direct `.md` export to an Obsidian folder enforces filename sanitization and directory-boundary confinement so exports cannot write outside the configured vault folder.
+- **Safe Text Rendering**: All user-authored reflections, field notes, and scripts render exclusively through React JSX text bindings with zero raw HTML injection.

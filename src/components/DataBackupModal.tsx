@@ -19,6 +19,11 @@ export function DataBackupModal({ open, onClose }: DataBackupModalProps) {
     tasks,
     kanbanColumns,
     sprints,
+    pacts,
+    fieldNotes,
+    cognitiveScripts,
+    resistanceLogs,
+    plusMinusNext,
     storageInfo,
     importBackup,
   } = useCalendar();
@@ -45,6 +50,19 @@ export function DataBackupModal({ open, onClose }: DataBackupModalProps) {
           ? parsed.kanbanColumns
           : [],
         sprints: Array.isArray(parsed.sprints) ? parsed.sprints : [],
+        pacts: Array.isArray(parsed.pacts) ? parsed.pacts : undefined,
+        fieldNotes: Array.isArray(parsed.fieldNotes)
+          ? parsed.fieldNotes
+          : undefined,
+        cognitiveScripts: Array.isArray(parsed.cognitiveScripts)
+          ? parsed.cognitiveScripts
+          : undefined,
+        resistanceLogs: Array.isArray(parsed.resistanceLogs)
+          ? parsed.resistanceLogs
+          : undefined,
+        plusMinusNext: Array.isArray(parsed.plusMinusNext)
+          ? parsed.plusMinusNext
+          : undefined,
         mode: importMode,
       });
       setStatusMessage(
@@ -96,9 +114,9 @@ export function DataBackupModal({ open, onClose }: DataBackupModalProps) {
             <p className="font-mono-tabular text-[11px] text-slate-400 break-all">
               {storageInfo?.dataFilePath ?? './data/calendar.json'}
             </p>
-            <p className="text-xs text-slate-500">
+            <p className="font-mono-tabular text-xs text-slate-500">
               {events.length} events · {tasks.length} tasks · {sprints.length} sprints ·{' '}
-              {categories.length} categories
+              {pacts.length} pacts · {fieldNotes.length} field notes
             </p>
           </div>
 
@@ -126,6 +144,11 @@ export function DataBackupModal({ open, onClose }: DataBackupModalProps) {
                     tasks,
                     kanbanColumns,
                     sprints,
+                    pacts,
+                    fieldNotes,
+                    cognitiveScripts,
+                    resistanceLogs,
+                    plusMinusNext,
                   })
                 }
                 className="flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg bg-[#161F30] hover:bg-[#1D2940] border border-white/[0.08] text-xs font-medium text-slate-100 transition-colors whitespace-nowrap"

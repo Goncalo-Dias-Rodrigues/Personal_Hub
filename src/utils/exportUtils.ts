@@ -1,7 +1,12 @@
 import type {
   CalendarCategory,
   CalendarEvent,
+  CognitiveScript,
+  ExperimentPact,
+  FieldNote,
   KanbanColumn,
+  PlusMinusNextEntry,
+  ResistanceCheckIn,
   Sprint,
   TaskItem,
 } from '../types/calendar';
@@ -13,6 +18,11 @@ export function downloadJsonBackup(payloadData: {
   tasks: TaskItem[];
   kanbanColumns: KanbanColumn[];
   sprints: Sprint[];
+  pacts?: ExperimentPact[];
+  fieldNotes?: FieldNote[];
+  cognitiveScripts?: CognitiveScript[];
+  resistanceLogs?: ResistanceCheckIn[];
+  plusMinusNext?: PlusMinusNextEntry[];
 }): void {
   const payload = {
     version: 2,
@@ -27,6 +37,24 @@ export function downloadJsonBackup(payloadData: {
   const today = new Date();
   link.href = url;
   link.download = `tempo-hub-${today.getFullYear()}-${pad2(today.getMonth() + 1)}-${pad2(today.getDate())}.json`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+export function downloadMarkdownFile(fileName: string, markdown: string): void {
+  const safeName =
+    fileName
+      .trim()
+      .replace(/[<>:"/\\|?*]+/g, ' ')
+      .replace(/\.md$/i, '')
+      .trim() || 'tiny-experiment';
+  const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${safeName}.md`;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);

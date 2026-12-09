@@ -1,0 +1,63 @@
+name: Build and Release Windows Auto-Update
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: "!startsWith(github.event.head_commit.message, 'chore(release):')"
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        shell: bash
+        run: npm install
+
+      - name: Bump patch version and push release tag
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git pull --rebase origin main
+          NEW_VER=$(npm version patch --no-git-tag-version | tr -d 'v')
+          git add package.json
+          if [ -f package-lock.json ]; then
+            git add package-lock.json
+          fi
+          git commit -m "chore(release): v${NEW_VER} [skip ci]"
+          git tag "v${NEW_VER}"
+          git push origin HEAD:main
+          git push origin "v${NEW_VER}"
+
+      - name: Install desktop packager tools
+        shell: bash
+        run: npm install --no-save electron electron-builder
+
+      - name: Build and publish Windows installer
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          npm run build
+          ELECTRON_VER=$(node -p "require('./node_modules/electron/package.json').version")
+          npx electron-builder --win --publish always -c.electronVersion="${ELECTRON_VER}"

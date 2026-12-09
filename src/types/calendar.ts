@@ -10,7 +10,13 @@ export type RecurrenceFrequency = 'none' | 'daily' | 'weekdays' | 'weekly';
 
 export type CalendarViewMode = 'day' | 'week' | 'month';
 
-export type AppWorkspaceMode = 'calendar' | 'tasks' | 'board' | 'sprints' | 'music';
+export type AppWorkspaceMode =
+  | 'calendar'
+  | 'tasks'
+  | 'board'
+  | 'sprints'
+  | 'music'
+  | 'experiments';
 
 export type TaskPriority = 'low' | 'medium' | 'high' | 'urgent';
 
@@ -43,6 +49,7 @@ export interface CalendarEvent {
   categoryId: string;
   recurrence: RecurrenceRule;
   linkedTaskId?: string;
+  linkedPactId?: string;
   seriesMasterId?: string;
   originalDate?: string;
   createdAt: string;
@@ -75,6 +82,7 @@ export interface TaskItem {
   categoryId: string;
   labels: string[];
   sprintId?: string;
+  linkedPactId?: string;
   subtasks: SubtaskItem[];
   createdAt: string;
   updatedAt: string;
@@ -145,6 +153,90 @@ export interface MusicLibraryState {
   albums: MusicAlbum[];
 }
 
+export type KairosEnergyMode = 'deep' | 'gentle' | 'social';
+export type PactFrequency = 'daily' | 'weekdays' | 'weekly';
+export type PactStatus = 'active' | 'paused' | 'completed' | 'pivoted';
+export type GrowthLoopDecision = 'persist' | 'pause' | 'pivot';
+export type PactCheckInStatus = 'done' | 'skipped-data';
+export type FieldNoteType = 'curiosity' | 'energy' | 'mood' | 'insight';
+export type EnergyImpact = 'fueled' | 'neutral' | 'drained';
+export type CognitiveScriptType = 'sequel' | 'crowd-pleaser' | 'epic';
+export type ResistanceLens = 'head' | 'heart' | 'hand';
+
+export interface PactCheckIn {
+  date: string; // YYYY-MM-DD
+  status: PactCheckInStatus;
+  note?: string;
+  energy?: EnergyImpact;
+  createdAt: string;
+}
+
+export interface ExperimentPact {
+  id: string;
+  statement: string; // "I will [action] for [duration]"
+  action: string;
+  durationLabel: string;
+  targetDays: number;
+  frequency: PactFrequency;
+  kairosMode: KairosEnergyMode;
+  hypothesis: string;
+  purposefulWhy: string;
+  categoryId: string;
+  status: PactStatus;
+  startDate: string; // YYYY-MM-DD
+  endDate?: string;
+  linkedScriptId?: string;
+  growthDecision?: GrowthLoopDecision;
+  reflectionSummary?: string;
+  checkIns: PactCheckIn[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FieldNote {
+  id: string;
+  date: string; // YYYY-MM-DD
+  time: string; // HH:mm
+  text: string;
+  noteType: FieldNoteType;
+  energyImpact: EnergyImpact;
+  linkedPactId?: string;
+  createdAt: string;
+}
+
+export interface CognitiveScript {
+  id: string;
+  scriptType: CognitiveScriptType;
+  oldBelief: string;
+  curiosityReframe: string;
+  convertedPactId?: string;
+  unlearned: boolean;
+  createdAt: string;
+}
+
+export interface ResistanceCheckIn {
+  id: string;
+  date: string; // YYYY-MM-DD
+  lens: ResistanceLens;
+  signal: string;
+  adjustment: string;
+  pactId?: string;
+  taskId?: string;
+  createdAt: string;
+}
+
+export interface PlusMinusNextEntry {
+  id: string;
+  date: string; // YYYY-MM-DD
+  title: string;
+  pactId?: string;
+  plus: string[];
+  minus: string[];
+  next: string[];
+  learnInPublicSummary: string;
+  createdAt: string;
+}
+
 export interface CalendarStore {
   version: 1 | 2;
   events: CalendarEvent[];
@@ -153,6 +245,12 @@ export interface CalendarStore {
   kanbanColumns: KanbanColumn[];
   sprints: Sprint[];
   musicVaultPath?: string;
+  pacts?: ExperimentPact[];
+  fieldNotes?: FieldNote[];
+  cognitiveScripts?: CognitiveScript[];
+  resistanceLogs?: ResistanceCheckIn[];
+  plusMinusNext?: PlusMinusNextEntry[];
+  experimentsExportPath?: string;
   updatedAt: string;
 }
 

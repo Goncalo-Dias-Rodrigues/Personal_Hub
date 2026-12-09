@@ -24,6 +24,7 @@ export interface TaskModalState {
   initialTitle?: string;
   initialDescription?: string;
   initialLabels?: string[];
+  initialLinkedPactId?: string;
 }
 
 interface TaskModalProps {
@@ -48,6 +49,7 @@ export function TaskModal({
     categories,
     kanbanColumns,
     sprints,
+    pacts,
     events,
     use24h,
     createTask,
@@ -64,6 +66,7 @@ export function TaskModal({
   const [categoryId, setCategoryId] = useState('');
   const [columnId, setColumnId] = useState('');
   const [sprintId, setSprintId] = useState('');
+  const [linkedPactId, setLinkedPactId] = useState('');
   const [labelInput, setLabelInput] = useState('');
   const [labels, setLabels] = useState<string[]>([]);
   const [subtasks, setSubtasks] = useState<SubtaskItem[]>([]);
@@ -90,6 +93,7 @@ export function TaskModal({
       setCategoryId(t.categoryId);
       setColumnId(t.columnId);
       setSprintId(t.sprintId || '');
+      setLinkedPactId(t.linkedPactId || '');
       setLabels(t.labels || []);
       setSubtasks(t.subtasks || []);
     } else {
@@ -107,6 +111,7 @@ export function TaskModal({
       setCategoryId(categories[0]?.id ?? 'cat-focus');
       setColumnId(defaultCol);
       setSprintId(state.initialSprintId || '');
+      setLinkedPactId(state.initialLinkedPactId ?? '');
       setLabels(state.initialLabels ? [...state.initialLabels] : []);
       setSubtasks([]);
     }
@@ -185,6 +190,7 @@ export function TaskModal({
         columnId,
         completed: targetCol ? targetCol.isDoneColumn : state?.task?.completed ?? false,
         sprintId: sprintId || null,
+        linkedPactId: linkedPactId || null,
         labels,
         subtasks,
       };
@@ -384,6 +390,26 @@ export function TaskModal({
               </select>
             </div>
           </div>
+
+          {pacts.length > 0 && (
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                Linked Tiny Experiment Pact (optional)
+              </label>
+              <select
+                value={linkedPactId}
+                onChange={(e) => setLinkedPactId(e.target.value)}
+                className="w-full h-9 px-2.5 rounded-lg bg-[#0B101B] border border-white/[0.1] text-xs text-slate-200"
+              >
+                <option value="">None</option>
+                {pacts.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.statement}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {/* Subtasks Checklist */}
           <div className="p-3.5 rounded-lg bg-[#0B101B] border border-white/[0.08] space-y-2.5">

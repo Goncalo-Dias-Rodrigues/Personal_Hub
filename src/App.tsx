@@ -9,6 +9,7 @@ import { CategoryModal } from './components/CategoryModal';
 import { DataBackupModal } from './components/DataBackupModal';
 import { EventModal } from './components/EventModal';
 import type { EventModalState } from './components/EventModal';
+import { ExperimentsView } from './components/ExperimentsView';
 import { HeaderBar } from './components/HeaderBar';
 import { KanbanBoardView } from './components/KanbanBoardView';
 import { MonthView } from './components/MonthView';
@@ -21,7 +22,11 @@ import type { TaskModalState } from './components/TaskModal';
 import { TasksView } from './components/TasksView';
 import { TimeGridView } from './components/TimeGridView';
 import { CalendarProvider, useCalendar } from './context/CalendarContext';
-import type { CalendarCategory, TaskItem } from './types/calendar';
+import type {
+  CalendarCategory,
+  RecurrenceFrequency,
+  TaskItem,
+} from './types/calendar';
 
 function CalendarWorkspace() {
   const {
@@ -50,6 +55,7 @@ function CalendarWorkspace() {
   }>({ open: false });
   const [backupOpen, setBackupOpen] = useState(false);
   const [createAlbumSignal, setCreateAlbumSignal] = useState(0);
+  const [createPactSignal, setCreatePactSignal] = useState(0);
 
   const openNewEvent = useCallback(
     (preset?: {
@@ -59,6 +65,8 @@ function CalendarWorkspace() {
       isAllDay?: boolean;
       title?: string;
       description?: string;
+      linkedPactId?: string;
+      recurrenceFrequency?: RecurrenceFrequency;
     }) => {
       setEventModal({
         mode: 'create',
@@ -68,6 +76,8 @@ function CalendarWorkspace() {
         initialIsAllDay: preset?.isAllDay,
         initialTitle: preset?.title,
         initialDescription: preset?.description,
+        initialLinkedPactId: preset?.linkedPactId,
+        initialRecurrenceFrequency: preset?.recurrenceFrequency,
       });
     },
     [anchorDate]
@@ -82,6 +92,7 @@ function CalendarWorkspace() {
         title?: string;
         description?: string;
         labels?: string[];
+        linkedPactId?: string;
       }
     ) => {
       if (task) {
@@ -94,6 +105,7 @@ function CalendarWorkspace() {
           initialTitle: opts?.title,
           initialDescription: opts?.description,
           initialLabels: opts?.labels,
+          initialLinkedPactId: opts?.linkedPactId,
         });
       }
     },
@@ -157,12 +169,17 @@ function CalendarWorkspace() {
       } else if (key === '5') {
         e.preventDefault();
         setWorkspaceMode('music');
+      } else if (key === '6') {
+        e.preventDefault();
+        setWorkspaceMode('experiments');
       } else if (key === 'n') {
         e.preventDefault();
         if (workspaceMode === 'calendar') {
           openNewEvent();
         } else if (workspaceMode === 'music') {
           setCreateAlbumSignal((c) => c + 1);
+        } else if (workspaceMode === 'experiments') {
+          setCreatePactSignal((c) => c + 1);
         } else {
           openTaskEditor();
         }
@@ -220,6 +237,8 @@ function CalendarWorkspace() {
             openNewEvent();
           } else if (workspaceMode === 'music') {
             setCreateAlbumSignal((c) => c + 1);
+          } else if (workspaceMode === 'experiments') {
+            setCreatePactSignal((c) => c + 1);
           } else {
             openTaskEditor();
           }
@@ -326,15 +345,42 @@ function CalendarWorkspace() {
                   description: preset.description,
                 })
               }
-              onCreateListenTask={(preset) =>
-                openTaskEditor(undefined, {
-                  title: preset.title,
-                  description: preset.description,
-                  labels: preset.labels,
-                })
-              }
-            />
-          ) : viewMode === 'month' ? (
+                onCreateListenTask={(preset) =>
+                  openTaskEditor(undefined, {
+                    title: preset.title,
+                    description: preset.description,
+                    labels: preset.labels,
+                  })
+                }
+              />
+            ) : workspaceMode === 'experiments' ? (
+              <ExperimentsView
+                createPactSignal={createPactSignal}
+                onSchedulePact={(pact) =>
+                  openNewEvent({
+                    date: pact.startDate || anchorDate,
+                    startMinutes: 540,
+                    endMinutes: 570,
+                    title: pact.statement,
+                    description: [pact.purposefulWhy, pact.hypothesis]
+                      .filter(Boolean)
+                      .join('\n'),
+                    linkedPactId: pact.id,
+                    recurrenceFrequency: pact.frequency,
+                  })
+                }
+                onCreatePactTask={(pact) =>
+                  openTaskEditor(undefined, {
+                    title: pact.statement,
+                    description: [pact.purposefulWhy, pact.hypothesis]
+                      .filter(Boolean)
+                      .join('\n'),
+                    labels: ['tiny-experiment', pact.kairosMode],
+                    linkedPactId: pact.id,
+                  })
+                }
+              />
+            ) : viewMode === 'month' ? (
             <MonthView
               onCreateOnDate={(dateKey) => openNewEvent({ date: dateKey })}
               onSelectEvent={handleSelectEvent}
