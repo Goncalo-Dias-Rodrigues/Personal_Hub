@@ -190,33 +190,20 @@ export function ExperimentsView({
     createPlusMinusNext,
     deletePlusMinusNext,
     exportExperimentMarkdown,
+    settings,
+    updateSettings,
   } = useCalendar();
 
   const todayKey = getTodayKey();
   const [activeTab, setActiveTab] = useState<LabTab>('pacts');
-  const [visualMode, setVisualMode] = useState<'city' | 'graph' | 'both' | 'none'>(() => {
-    try {
-      const saved = window.localStorage.getItem('tempo-experiments-visual-mode');
-      if (saved === 'city' || saved === 'graph' || saved === 'both' || saved === 'none') {
-        return saved;
-      }
-    } catch {
-      // Ignore storage errors
-    }
-    return 'both';
-  });
+  const visualMode = settings.experimentsVisualMode;
+  const setVisualMode = (mode: 'city' | 'graph' | 'both' | 'none') => {
+    void updateSettings({ experimentsVisualMode: mode });
+  };
   const [pactModal, setPactModal] = useState<PactModalState | null>(null);
   const [resistanceModal, setResistanceModal] =
     useState<ResistanceModalState | null>(null);
   const [pactFilter, setPactFilter] = useState<'all' | 'active' | 'archived'>('all');
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem('tempo-experiments-visual-mode', visualMode);
-    } catch {
-      // Ignore storage errors
-    }
-  }, [visualMode]);
 
   // Quick check-in optional note state
   const [checkInNoteByPact, setCheckInNoteByPact] = useState<Record<string, string>>({});

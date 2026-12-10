@@ -4,7 +4,7 @@
  */
 
 import { RotateCcw, X } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { CategoryModal } from './components/CategoryModal';
 import { DashboardView } from './components/DashboardView';
 import { DataBackupModal } from './components/DataBackupModal';
@@ -30,16 +30,14 @@ import type {
   TaskItem,
 } from './types/calendar';
 import { getTodayKey } from './utils/dateUtils';
-import {
-  applyThemeToDocument,
-  getSavedThemeId,
-  saveAndApplyTheme,
-  type PastelThemeId,
-} from './utils/themes';
+import type { PastelThemeId } from './utils/themes';
 
 function CalendarWorkspace() {
   const {
     events,
+    settings,
+    settingsLoaded,
+    updateSettings,
     isLoading,
     error,
     reload,
@@ -54,25 +52,18 @@ function CalendarWorkspace() {
     dismissToast,
   } = useCalendar();
 
-  const [sidebarDefaultOpen, setSidebarDefaultOpen] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem('tempo-sidebar-default-open') === 'true';
-    } catch {
-      return false;
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(settings.sidebarDefaultOpen);
+  const userToggledSidebarRef = useRef(false);
+  const appliedInitialSettingsRef = useRef(false);
+
+  useEffect(() => {
+    if (!settingsLoaded || appliedInitialSettingsRef.current) return;
+    appliedInitialSettingsRef.current = true;
+    if (!userToggledSidebarRef.current) {
+      setSidebarOpen(settings.sidebarDefaultOpen);
     }
-  });
-  const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem('tempo-sidebar-default-open') === 'true';
-    } catch {
-      return false;
-    }
-  });
-  const [themeId, setThemeId] = useState<PastelThemeId>(() => {
-    const initial = getSavedThemeId();
-    applyThemeToDocument(initial);
-    return initial;
-  });
+  }, [settingsLoaded, settings.sidebarDefaultOpen]);
+
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [eventModal, setEventModal] = useState<EventModalState | null>(null);
   const [taskModal, setTaskModal] = useState<TaskModalState | null>(null);
@@ -85,19 +76,19 @@ function CalendarWorkspace() {
   const [createAlbumSignal, setCreateAlbumSignal] = useState(0);
   const [createPactSignal, setCreatePactSignal] = useState(0);
 
-  const handleSelectTheme = useCallback((nextTheme: PastelThemeId) => {
-    setThemeId(nextTheme);
-    saveAndApplyTheme(nextTheme);
-  }, []);
+  const handleSelectTheme = useCallback(
+    (nextTheme: PastelThemeId) => {
+      void updateSettings({ themeId: nextTheme });
+    },
+    [updateSettings]
+  );
 
-  const handleToggleSidebarDefault = useCallback((val: boolean) => {
-    setSidebarDefaultOpen(val);
-    try {
-      window.localStorage.setItem('tempo-sidebar-default-open', val ? 'true' : 'false');
-    } catch {
-      // Ignore storage errors
-    }
-  }, []);
+  const handleToggleSidebarDefault = useCallback(
+    (val: boolean) => {
+      void updateSettings({ sidebarDefaultOpen: val });
+    },
+    [updateSettings]
+  );
 
   const openNewEvent = useCallback(
     (preset?: {
@@ -280,7 +271,10 @@ function CalendarWorkspace() {
     <div className="h-screen w-screen flex flex-col bg-[#090D16] text-slate-50 overflow-hidden">
       <HeaderBar
         sidebarOpen={sidebarOpen}
-        onToggleSidebar={() => setSidebarOpen((s) => !s)}
+        onToggleSidebar={() => {
+          userToggledSidebarRef.current = true;
+          setSidebarOpen((s) => !s);
+        }}
         onOpenSettings={() => setSettingsOpen(true)}
         onPrimaryCreate={() => {
           if (workspaceMode === 'dashboard') {
@@ -512,9 +506,9 @@ function CalendarWorkspace() {
       />
       <SettingsModal
         open={settingsOpen}
-        themeId={themeId}
+        themeId={settings.themeId}
         onSelectTheme={handleSelectTheme}
-        sidebarDefaultOpen={sidebarDefaultOpen}
+        sidebarDefaultOpen={settings.sidebarDefaultOpen}
         onToggleSidebarDefault={handleToggleSidebarDefault}
         onOpenBackup={() => setBackupOpen(true)}
         onClose={() => setSettingsOpen(false)}

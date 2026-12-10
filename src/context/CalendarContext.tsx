@@ -8,7 +8,11 @@ import React, {
   useState,
 } from 'react';
 import type {
+  AppSettings,
+  AppThemeId,
   AppWorkspaceMode,
+  BackupManifest,
+  BackupsState,
   CalendarCategory,
   CalendarEvent,
   CalendarViewMode,
@@ -17,6 +21,7 @@ import type {
   CognitiveScriptType,
   EnergyImpact,
   ExperimentPact,
+  ExperimentsVisualMode,
   FieldNote,
   FieldNoteType,
   GrowthLoopDecision,
@@ -37,6 +42,12 @@ import type {
   TaskPriority,
 } from '../types/calendar';
 import { addDays, addMonths, getTodayKey } from '../utils/dateUtils';
+import {
+  applyThemeToDocument,
+  getSavedThemeId,
+  isPastelThemeId,
+  saveAndApplyTheme,
+} from '../utils/themes';
 
 export interface EventDraftInput {
   title: string;
@@ -153,6 +164,8 @@ interface CalendarContextValue {
   experimentsExportPath: string;
   musicVaultPath: string;
   storageInfo: StorageInfo | null;
+  settings: AppSettings;
+  settingsLoaded: boolean;
   isLoading: boolean;
   error: string | null;
   workspaceMode: AppWorkspaceMode;
@@ -167,6 +180,7 @@ interface CalendarContextValue {
   setAnchorDate: (dateKey: string) => void;
   setSearchQuery: (q: string) => void;
   setUse24h: (val: boolean) => void;
+  updateSettings: (patch: Partial<Omit<AppSettings, 'updatedAt'>>) => Promise<void>;
   setShowDueTasksOnCalendar: (val: boolean) => void;
   goToToday: () => void;
   navigatePeriod: (delta: -1 | 1) => void;
@@ -247,22 +261,123 @@ interface CalendarContextValue {
     fileName: string;
     markdown: string;
   }) => Promise<{ filePath: string; folderPath: string }>;
-  importBackup: (payload: {
-    events: unknown[];
-    categories: unknown[];
-    tasks?: unknown[];
-    kanbanColumns?: unknown[];
-    sprints?: unknown[];
-    pacts?: unknown[];
-    fieldNotes?: unknown[];
-    cognitiveScripts?: unknown[];
-    resistanceLogs?: unknown[];
-    plusMinusNext?: unknown[];
-    mode: 'merge' | 'replace';
-  }) => Promise<number>;
+  runFullBackup: () => Promise<{
+    manifest: BackupManifest;
+    backupsState: BackupsState;
+  }>;
+  importBackup: (
+    payload: Record<string, unknown> & { mode: 'merge' | 'replace' }
+  ) => Promise<number>;
 }
 
 const CalendarContext = createContext<CalendarContextValue | null>(null);
+
+function readCachedSettings(): AppSettings {
+  let themeId: AppThemeId = getSavedThemeId();
+  let sidebarDefaultOpen = false;
+  let use24h = false;
+  let showEarlyHours = false;
+  let experimentsVisualMode: ExperimentsVisualMode = 'both';
+  let autoBackupOnClose = true;
+  let backupFolderPath: string | undefined;
+
+  try {
+    sidebarDefaultOpen = window.localStorage.getItem('tempo-sidebar-default-open') === 'true';
+    use24h = window.localStorage.getItem('tempo-use-24h') === 'true';
+    showEarlyHours = window.localStorage.getItem('tempo-show-early-hours') === 'true';
+    const vis = window.localStorage.getItem('tempo-experiments-visual-mode');
+    if (vis === 'city' || vis === 'graph' || vis === 'both' || vis === 'none') {
+      experimentsVisualMode = vis;
+    }
+    const autoBk = window.localStorage.getItem('tempo-auto-backup-close');
+    if (autoBk === 'false') {
+      autoBackupOnClose = false;
+    }
+    const storedBkPath = window.localStorage.getItem('tempo-backup-folder-path');
+    if (storedBkPath) {
+      backupFolderPath = storedBkPath;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+
+  return {
+    themeId,
+    sidebarDefaultOpen,
+    use24h,
+    showEarlyHours,
+    experimentsVisualMode,
+    autoBackupOnClose,
+    ...(backupFolderPath ? { backupFolderPath } : {}),
+    updatedAt: '',
+  };
+}
+
+function mirrorSettingsToCache(next: AppSettings): void {
+  saveAndApplyTheme(next.themeId);
+  try {
+    window.localStorage.setItem('tempo-sidebar-default-open', String(next.sidebarDefaultOpen));
+    window.localStorage.setItem('tempo-use-24h', String(next.use24h));
+    window.localStorage.setItem('tempo-show-early-hours', String(next.showEarlyHours));
+    window.localStorage.setItem('tempo-experiments-visual-mode', next.experimentsVisualMode);
+    window.localStorage.setItem('tempo-auto-backup-close', String(next.autoBackupOnClose));
+    if (next.backupFolderPath) {
+      window.localStorage.setItem('tempo-backup-folder-path', next.backupFolderPath);
+    } else {
+      window.localStorage.removeItem('tempo-backup-folder-path');
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function normalizeClientSettings(raw: unknown, fallback: AppSettings): AppSettings {
+  if (!raw || typeof raw !== 'object') return fallback;
+  const obj = raw as Record<string, unknown>;
+  const themeId =
+    typeof obj.themeId === 'string' && isPastelThemeId(obj.themeId)
+      ? obj.themeId
+      : fallback.themeId;
+  const sidebarDefaultOpen =
+    typeof obj.sidebarDefaultOpen === 'boolean'
+      ? obj.sidebarDefaultOpen
+      : fallback.sidebarDefaultOpen;
+  const use24h = typeof obj.use24h === 'boolean' ? obj.use24h : fallback.use24h;
+  const showEarlyHours =
+    typeof obj.showEarlyHours === 'boolean'
+      ? obj.showEarlyHours
+      : fallback.showEarlyHours;
+  const experimentsVisualMode =
+    obj.experimentsVisualMode === 'city' ||
+    obj.experimentsVisualMode === 'graph' ||
+    obj.experimentsVisualMode === 'both' ||
+    obj.experimentsVisualMode === 'none'
+      ? obj.experimentsVisualMode
+      : fallback.experimentsVisualMode;
+  const autoBackupOnClose =
+    typeof obj.autoBackupOnClose === 'boolean'
+      ? obj.autoBackupOnClose
+      : fallback.autoBackupOnClose;
+
+  let backupFolderPath = fallback.backupFolderPath;
+  if (obj.backupFolderPath === null || obj.backupFolderPath === '') {
+    backupFolderPath = undefined;
+  } else if (typeof obj.backupFolderPath === 'string') {
+    backupFolderPath = obj.backupFolderPath.trim() || undefined;
+  }
+
+  return {
+    themeId,
+    sidebarDefaultOpen,
+    use24h,
+    showEarlyHours,
+    experimentsVisualMode,
+    autoBackupOnClose,
+    ...(backupFolderPath ? { backupFolderPath } : {}),
+    updatedAt:
+      typeof obj.updatedAt === 'string' ? obj.updatedAt : fallback.updatedAt,
+  };
+}
 
 export function CalendarProvider({ children }: { children: React.ReactNode }) {
   const [events, setEvents] = useState<CalendarEvent[]>([]);
@@ -278,13 +393,18 @@ export function CalendarProvider({ children }: { children: React.ReactNode }) {
   const [experimentsExportPath, setExperimentsExportPath] = useState('');
   const [musicVaultPath, setMusicVaultPath] = useState('');
   const [storageInfo, setStorageInfo] = useState<StorageInfo | null>(null);
+  const [settings, setSettings] = useState<AppSettings>(() => {
+    const cached = readCachedSettings();
+    applyThemeToDocument(cached.themeId);
+    return cached;
+  });
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [workspaceMode, setWorkspaceMode] = useState<AppWorkspaceMode>('dashboard');
   const [viewMode, setViewMode] = useState<CalendarViewMode>('week');
   const [anchorDate, setAnchorDate] = useState<string>(() => getTodayKey());
   const [searchQuery, setSearchQuery] = useState('');
-  const [use24h, setUse24h] = useState(false);
   const [showDueTasksOnCalendar, setShowDueTasksOnCalendar] = useState(true);
   const [toast, setToast] = useState<ToastNotice | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -358,6 +478,14 @@ export function CalendarProvider({ children }: { children: React.ReactNode }) {
       if (typeof data.musicVaultPath === 'string') {
         setMusicVaultPath(data.musicVaultPath);
       }
+      if (data.settings) {
+        setSettings((prev) => {
+          const normalized = normalizeClientSettings(data.settings, prev);
+          mirrorSettingsToCache(normalized);
+          return normalized;
+        });
+        setSettingsLoaded(true);
+      }
       if (data.storage) {
         setStorageInfo(data.storage);
       }
@@ -371,6 +499,67 @@ export function CalendarProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     reload();
   }, [reload]);
+
+  // Browser fallback for auto-backup on tab/window close (Electron handles close natively in main.cjs)
+  useEffect(() => {
+    const isDesktop = Boolean(
+      (window as unknown as { tempoDesktop?: { isDesktop?: boolean } }).tempoDesktop
+        ?.isDesktop
+    );
+    if (isDesktop) return;
+
+    function handlePageHide() {
+      if (!settings.autoBackupOnClose) return;
+      if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+        navigator.sendBeacon('/api/backups/run?trigger=on-close');
+      }
+    }
+
+    window.addEventListener('pagehide', handlePageHide);
+    return () => window.removeEventListener('pagehide', handlePageHide);
+  }, [settings.autoBackupOnClose]);
+
+  const updateSettings = useCallback(
+    async (patch: Partial<Omit<AppSettings, 'updatedAt'>>) => {
+      let optimistic!: AppSettings;
+      setSettings((prev) => {
+        optimistic = normalizeClientSettings({ ...prev, ...patch }, prev);
+        mirrorSettingsToCache(optimistic);
+        return optimistic;
+      });
+      try {
+        const res = await fetch('/api/settings', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(patch),
+        });
+        if (!res.ok) {
+          throw new Error('Failed to save settings');
+        }
+        const payload = await res.json();
+        if (payload?.settings) {
+          setSettings((prev) => {
+            const saved = normalizeClientSettings(payload.settings, prev);
+            mirrorSettingsToCache(saved);
+            return saved;
+          });
+        }
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : 'Unable to persist settings',
+          { tone: 'error' }
+        );
+      }
+    },
+    [showToast]
+  );
+
+  const setUse24h = useCallback(
+    (val: boolean) => {
+      void updateSettings({ use24h: val });
+    },
+    [updateSettings]
+  );
 
   const goToToday = useCallback(() => {
     setAnchorDate(getTodayKey());
@@ -1117,20 +1306,35 @@ export function CalendarProvider({ children }: { children: React.ReactNode }) {
     [showToast]
   );
 
+  const runFullBackup = useCallback(async (): Promise<{
+    manifest: BackupManifest;
+    backupsState: BackupsState;
+  }> => {
+    const res = await fetch('/api/backups/run', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ trigger: 'manual' }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      const msg = data?.error || 'Failed to create full backup';
+      showToast(msg, { tone: 'error' });
+      throw new Error(msg);
+    }
+    const m = data.manifest as BackupManifest;
+    showToast(
+      `Backup saved (${m.eventsCount} events, ${m.musicMarkdownCount} .md files, ${m.photoFilesCount} photos)`
+    );
+    return {
+      manifest: m,
+      backupsState: data.backupsState as BackupsState,
+    };
+  }, [showToast]);
+
   const importBackup = useCallback(
-    async (payload: {
-      events: unknown[];
-      categories: unknown[];
-      tasks?: unknown[];
-      kanbanColumns?: unknown[];
-      sprints?: unknown[];
-      pacts?: unknown[];
-      fieldNotes?: unknown[];
-      cognitiveScripts?: unknown[];
-      resistanceLogs?: unknown[];
-      plusMinusNext?: unknown[];
-      mode: 'merge' | 'replace';
-    }): Promise<number> => {
+    async (
+      payload: Record<string, unknown> & { mode: 'merge' | 'replace' }
+    ): Promise<number> => {
       const res = await fetch('/api/import', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1156,11 +1360,25 @@ export function CalendarProvider({ children }: { children: React.ReactNode }) {
         setResistanceLogs(data.resistanceLogs);
       }
       if (Array.isArray(data.plusMinusNext)) setPlusMinusNext(data.plusMinusNext);
+      if (typeof data.musicVaultPath === 'string') {
+        setMusicVaultPath(data.musicVaultPath);
+      }
+      await reload();
       const count = Number(data.importedCount) || 0;
-      showToast(`Imported ${count} item${count === 1 ? '' : 's'}`);
+      const mdCount = Number(data.restoredMdCount) || 0;
+      const photoCount = Number(data.restoredPhotoCount) || 0;
+      const extras = [
+        mdCount > 0 ? `${mdCount} .md` : '',
+        photoCount > 0 ? `${photoCount} photos` : '',
+      ]
+        .filter(Boolean)
+        .join(', ');
+      showToast(
+        `Restored ${count} item${count === 1 ? '' : 's'}${extras ? ` + ${extras}` : ''}`
+      );
       return count;
     },
-    [showToast]
+    [showToast, reload]
   );
 
   const value = useMemo<CalendarContextValue>(
@@ -1178,13 +1396,15 @@ export function CalendarProvider({ children }: { children: React.ReactNode }) {
       experimentsExportPath,
       musicVaultPath,
       storageInfo,
+      settings,
+      settingsLoaded,
       isLoading,
       error,
       workspaceMode,
       viewMode,
       anchorDate,
       searchQuery,
-      use24h,
+      use24h: settings.use24h,
       showDueTasksOnCalendar,
       toast,
       setWorkspaceMode,
@@ -1192,6 +1412,7 @@ export function CalendarProvider({ children }: { children: React.ReactNode }) {
       setAnchorDate,
       setSearchQuery,
       setUse24h,
+      updateSettings,
       setShowDueTasksOnCalendar,
       goToToday,
       navigatePeriod,
@@ -1227,6 +1448,7 @@ export function CalendarProvider({ children }: { children: React.ReactNode }) {
       createPlusMinusNext,
       deletePlusMinusNext,
       exportExperimentMarkdown,
+      runFullBackup,
       importBackup,
     }),
     [
@@ -1243,15 +1465,18 @@ export function CalendarProvider({ children }: { children: React.ReactNode }) {
       experimentsExportPath,
       musicVaultPath,
       storageInfo,
+      settings,
+      settingsLoaded,
       isLoading,
       error,
       workspaceMode,
       viewMode,
       anchorDate,
       searchQuery,
-      use24h,
       showDueTasksOnCalendar,
       toast,
+      setUse24h,
+      updateSettings,
       goToToday,
       navigatePeriod,
       dismissToast,
@@ -1286,6 +1511,7 @@ export function CalendarProvider({ children }: { children: React.ReactNode }) {
       createPlusMinusNext,
       deletePlusMinusNext,
       exportExperimentMarkdown,
+      runFullBackup,
       importBackup,
     ]
   );

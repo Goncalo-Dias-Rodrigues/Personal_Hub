@@ -11,7 +11,7 @@ import {
   Square,
   X,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useCalendar } from '../context/CalendarContext';
 import type {
   AppWorkspaceMode,
@@ -84,6 +84,46 @@ export function HeaderBar({
   const [appVersion, setAppVersion] = useState('');
   const [readyUpdateVersion, setReadyUpdateVersion] = useState<string | null>(null);
 
+  const navRef = useRef<HTMLElement | null>(null);
+  const tabRefs = useRef<Partial<Record<AppWorkspaceMode, HTMLButtonElement | null>>>({});
+  const [indicatorStyle, setIndicatorStyle] = useState<{
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+    animate: boolean;
+  } | null>(null);
+
+  const syncIndicator = useCallback(
+    (animate: boolean) => {
+      const btn = tabRefs.current[workspaceMode];
+      if (!btn) return;
+      setIndicatorStyle({
+        left: btn.offsetLeft,
+        top: btn.offsetTop,
+        width: btn.offsetWidth,
+        height: btn.offsetHeight,
+        animate,
+      });
+    },
+    [workspaceMode]
+  );
+
+  useLayoutEffect(() => {
+    syncIndicator(indicatorStyle !== null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workspaceMode]);
+
+  useEffect(() => {
+    const navEl = navRef.current;
+    if (!navEl || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      syncIndicator(false);
+    });
+    ro.observe(navEl);
+    return () => ro.disconnect();
+  }, [syncIndicator]);
+
   useEffect(() => {
     if (!desktop?.isDesktop) return;
     desktop.isMaximized?.().then(setIsMaximized).catch(() => {});
@@ -153,9 +193,9 @@ export function HeaderBar({
         </div>
       )}
 
-      {/* Top Bar Contract: Zone 1 (Brand) — Zone 2 (4 Workspace Modes) — Zone 3 (1 Primary CTA) */}
-      <header className="h-14 px-4 flex items-center justify-between gap-4 lg:gap-8">
-        <div className="flex items-center gap-3 min-w-0 shrink-0">
+      {/* Top Bar Contract: Equal 1fr side tracks keep workspace tabs stationary in the center */}
+      <header className="h-14 px-4 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 lg:gap-6">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0 justify-self-start max-w-full">
           <button
             type="button"
             onClick={onToggleSidebar}
@@ -168,61 +208,80 @@ export function HeaderBar({
           <button
             type="button"
             onClick={() => setWorkspaceMode('dashboard')}
-            className="flex items-center gap-2.5 shrink-0 text-left hover:opacity-90 transition-opacity"
+            className="flex items-center gap-2.5 min-w-0 text-left hover:opacity-90 transition-opacity"
           >
-            <AppLogo size={26} />
-            <span className="font-display text-base font-bold tracking-tight text-slate-50 whitespace-nowrap shrink-0">
+            <span className="shrink-0">
+              <AppLogo size={26} />
+            </span>
+            <span className="hidden sm:inline font-display text-base font-bold tracking-tight text-slate-50 truncate">
               Tempo
             </span>
           </button>
         </div>
 
-        <nav
-          aria-label="Workspace modes"
-          className="flex items-center gap-3.5 lg:gap-6 shrink-0"
-        >
-          {MODE_TABS.map((tab) => {
-            const active = workspaceMode === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setWorkspaceMode(tab.id)}
-                className={`relative py-1.5 transition-colors whitespace-nowrap shrink-0 ${
-                  tab.featured
-                    ? `font-display text-base lg:text-[17px] font-bold tracking-tight px-1.5 ${
-                        active
-                          ? 'text-white'
-                          : 'text-slate-200 hover:text-white'
-                      }`
-                    : `text-sm font-medium ${
-                        active
-                          ? 'text-white'
-                          : 'text-slate-400 hover:text-slate-100'
-                      }`
+        <div className="min-w-0 max-w-full overflow-x-auto justify-self-center">
+          <nav
+            ref={navRef}
+            aria-label="Workspace modes"
+            className="relative isolate flex items-center gap-1 lg:gap-1.5 p-1 rounded-xl bg-[#090D16] border border-white/[0.06] shrink-0"
+          >
+            {indicatorStyle && (
+              <span
+                aria-hidden="true"
+                style={{
+                  left: indicatorStyle.left,
+                  top: indicatorStyle.top,
+                  width: indicatorStyle.width,
+                  height: indicatorStyle.height,
+                }}
+                className={`pointer-events-none absolute z-10 rounded-lg bg-blue-600/30 border border-blue-500 shadow-sm ${
+                  indicatorStyle.animate
+                    ? 'transition-[left,top,width,height] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]'
+                    : ''
                 }`}
-              >
-                {tab.label}
-                {active && (
-                  <span
-                    className={`absolute inset-x-0 -bottom-[15px] h-[2px] rounded-full ${
-                      tab.featured ? 'bg-blue-400' : 'bg-blue-500'
-                    }`}
-                  />
-                )}
-              </button>
-            );
-          })}
-        </nav>
+              />
+            )}
 
-        <div className="flex items-center gap-2 shrink-0">
+            {MODE_TABS.map((tab) => {
+              const active = workspaceMode === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  ref={(el) => {
+                    tabRefs.current[tab.id] = el;
+                  }}
+                  type="button"
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() => setWorkspaceMode(tab.id)}
+                  className={`relative rounded-lg transition-colors whitespace-nowrap shrink-0 border ${
+                    tab.featured
+                      ? `font-display text-base lg:text-[17px] font-bold tracking-tight px-3.5 py-1.5 ${
+                          active
+                            ? 'text-white border-transparent'
+                            : 'text-slate-200 border-white/[0.08] bg-[#141C2B] hover:bg-[#1C273C] hover:border-white/[0.14] hover:text-white'
+                        }`
+                      : `text-sm font-medium px-2.5 lg:px-3 py-1.5 ${
+                          active
+                            ? 'text-white font-semibold border-transparent'
+                            : 'text-slate-400 border-transparent hover:text-slate-100 hover:bg-[#141C2B] hover:border-white/[0.08]'
+                        }`
+                  }`}
+                >
+                  <span className="relative z-20">{tab.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        <div className="flex items-center gap-2 min-w-0 justify-self-end max-w-full">
           <button
             type="button"
             onClick={onPrimaryCreate}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 transition-colors whitespace-nowrap min-w-0"
           >
-            <Plus size={15} />
-            <span>
+            <Plus size={15} className="shrink-0" />
+            <span className="truncate">
               {workspaceMode === 'calendar' || workspaceMode === 'dashboard'
                 ? 'New Event'
                 : workspaceMode === 'music'

@@ -1,6 +1,7 @@
-import { Check, Clock, Database, Palette, PanelLeft, X } from 'lucide-react';
-import { useEffect } from 'react';
+import { Check, Clock, Database, HardDriveDownload, Palette, PanelLeft, ShieldCheck, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { useCalendar } from '../context/CalendarContext';
+import type { BackupManifest } from '../types/calendar';
 import {
   PASTEL_DARK_THEMES,
   type PastelThemeId,
@@ -25,7 +26,23 @@ export function SettingsModal({
   onOpenBackup,
   onClose,
 }: SettingsModalProps) {
-  const { use24h, setUse24h } = useCalendar();
+  const { use24h, setUse24h, settings, updateSettings, runFullBackup } = useCalendar();
+  const [backingUp, setBackingUp] = useState(false);
+  const [lastBackupResult, setLastBackupResult] = useState<BackupManifest | null>(null);
+  const [backupError, setBackupError] = useState<string | null>(null);
+
+  async function handleRunBackupFromSettings() {
+    setBackingUp(true);
+    setBackupError(null);
+    try {
+      const outcome = await runFullBackup();
+      setLastBackupResult(outcome.manifest);
+    } catch (err) {
+      setBackupError(err instanceof Error ? err.message : 'Backup failed');
+    } finally {
+      setBackingUp(false);
+    }
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -200,28 +217,79 @@ export function SettingsModal({
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-3 pt-1">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <Database size={15} className="text-slate-400 shrink-0" />
-                <div>
-                  <p className="text-xs font-medium text-slate-100">
-                    Local Storage & Backup
-                  </p>
-                  <p className="text-[11px] text-slate-400">
-                    Export or restore your local Tempo workspace JSON.
-                  </p>
+            <div className="p-3.5 rounded-xl bg-[#0B101B] border border-white/[0.08] space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <ShieldCheck size={15} className="text-emerald-400 shrink-0" />
+                  <div>
+                    <p className="text-xs font-medium text-slate-100">
+                      Auto-Backup on App Close
+                    </p>
+                    <p className="text-[11px] text-slate-400">
+                      Saves events, tasks, settings, Music .md files, photo links &amp; photos.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void updateSettings({
+                      autoBackupOnClose: !settings.autoBackupOnClose,
+                    })
+                  }
+                  aria-pressed={settings.autoBackupOnClose}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
+                    settings.autoBackupOnClose
+                      ? 'bg-blue-600 text-white border-transparent'
+                      : 'bg-[#111827] text-slate-300 border-white/[0.1] hover:text-white'
+                  }`}
+                >
+                  {settings.autoBackupOnClose ? 'Enabled' : 'Off'}
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/[0.06]">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Database size={14} className="text-blue-400 shrink-0" />
+                  <span className="text-xs font-medium text-slate-200">
+                    Full Local Backup
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={backingUp}
+                    onClick={() => void handleRunBackupFromSettings()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-xs font-semibold text-white transition-colors whitespace-nowrap"
+                  >
+                    <HardDriveDownload size={13} />
+                    <span>{backingUp ? 'Backing up...' : 'Back Up Everything Now'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenBackup();
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-[#141C2B] hover:bg-[#1C273C] border border-white/[0.1] text-xs font-medium text-slate-200 whitespace-nowrap"
+                  >
+                    Manage &amp; Restore
+                  </button>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onOpenBackup();
-                }}
-                className="px-3 py-1.5 rounded-lg bg-[#0B101B] hover:bg-[#1C273C] border border-white/[0.1] text-xs font-medium text-slate-200 whitespace-nowrap shrink-0"
-              >
-                Open Backup
-              </button>
+
+              {backupError && (
+                <p className="text-[11px] text-rose-300">{backupError}</p>
+              )}
+              {lastBackupResult && (
+                <p className="font-mono-tabular text-[11px] text-emerald-300">
+                  Saved snapshot: {lastBackupResult.eventsCount} events ·{' '}
+                  {lastBackupResult.tasksCount} tasks ·{' '}
+                  {lastBackupResult.musicMarkdownCount} .md ·{' '}
+                  {lastBackupResult.photoLinksCount} links ·{' '}
+                  {lastBackupResult.photoFilesCount} photos
+                </p>
+              )}
             </div>
           </div>
         </div>

@@ -10,10 +10,13 @@ import type {
 } from './src/types/calendar.ts';
 
 export const DEFAULT_MUSIC_VAULT_PATH =
-  'C:\\Users\\Gdrtu\\Documents\\Obsidian\\Life\\Life Long Goals\\Música';
+  'C:\\Users\\YourName\\Documents\\Obsidian\\Music';
 
 const INVALID_FILENAME_CHARS_RE = /[<>:"/\\|?*\x00-\x1F]/g;
-const DD_MM_YYYY_RE = /^(\d{2})\/(\d{2})\/(\d{4})$/;
+const DD_MM_YYYY_RE = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/;
+const ISO_YYYY_MM_DD_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const MM_YYYY_RE = /^(\d{1,2})\/(\d{4})$/;
+const YYYY_RE = /^(\d{4})$/;
 const RATING_LINE_RE = /^rating\s*:\s*([0-9]+(?:[.,][0-9]+)?)(?:\s*\/\s*10)?\s*$/i;
 const WIKILINK_BULLET_RE = /^\s*-\s*\[\[(.+?)\]\]\s*$/;
 const PLAIN_BULLET_RE = /^\s*-\s+(.*)$/;
@@ -93,19 +96,62 @@ export function assertInsideVaultDir(baseDir: string, targetPath: string): strin
   return resolvedTarget;
 }
 
-export function isValidDisplayDate(raw: unknown): raw is string {
-  if (typeof raw !== 'string') return false;
-  const match = DD_MM_YYYY_RE.exec(raw.trim());
-  if (!match) return false;
-  const day = Number(match[1]);
-  const month = Number(match[2]);
-  const year = Number(match[3]);
+function isValidCalendarParts(day: number, month: number, year: number): boolean {
+  if (year < 1000 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return false;
+  }
   const d = new Date(Date.UTC(year, month - 1, day));
   return (
     d.getUTCFullYear() === year &&
     d.getUTCMonth() === month - 1 &&
     d.getUTCDate() === day
   );
+}
+
+export function parseNormalizedReleaseDate(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+
+  const dmy = DD_MM_YYYY_RE.exec(trimmed);
+  if (dmy) {
+    const day = Number(dmy[1]);
+    const month = Number(dmy[2]);
+    const year = Number(dmy[3]);
+    if (!isValidCalendarParts(day, month, year)) return null;
+    return `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`;
+  }
+
+  const iso = ISO_YYYY_MM_DD_RE.exec(trimmed);
+  if (iso) {
+    const year = Number(iso[1]);
+    const month = Number(iso[2]);
+    const day = Number(iso[3]);
+    if (!isValidCalendarParts(day, month, year)) return null;
+    return `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`;
+  }
+
+  const my = MM_YYYY_RE.exec(trimmed);
+  if (my) {
+    const month = Number(my[1]);
+    const year = Number(my[2]);
+    if (month < 1 || month > 12 || year < 1000 || year > 2100) return null;
+    return `${String(month).padStart(2, '0')}/${year}`;
+  }
+
+  const y = YYYY_RE.exec(trimmed);
+  if (y) {
+    const year = Number(y[1]);
+    if (year < 1800 || year > 2100) return null;
+    return String(year);
+  }
+
+  return null;
+}
+
+export function isValidDisplayDate(raw: unknown): raw is string {
+  const parsed = parseNormalizedReleaseDate(raw);
+  return parsed !== null && parsed.length > 0;
 }
 
 export function formatTodayDisplayDate(): string {
@@ -153,7 +199,7 @@ function splitLines(text: string): string[] {
   return text.replace(/\r\n/g, '\n').split('\n');
 }
 
-function parseAlbunsIndex(content: string | null): string[] {
+function parseAlbumsIndex(content: string | null): string[] {
   if (!content) return [];
   const names: string[] = [];
   const seen = new Set<string>();
@@ -170,25 +216,28 @@ function parseAlbunsIndex(content: string | null): string[] {
   return names;
 }
 
-function parseArtistasIndex(content: string | null): {
-  ouvi: string[];
-  paraOuvir: string[];
-} {
-  if (!content) return { ouvi: [], paraOuvir: [] };
-  const ouvi: string[] = [];
-  const paraOuvir: string[] = [];
-  const seenOuvi = new Set<string>();
-  const seenPara = new Set<string>();
+const LISTENED_HEADING_RE = /^###\s+(listened|ouvi)\b/i;
+const TO_LISTEN_HEADING_RE = /^###\s+(to\s+listen|para\s+ouvir)\b/i;
 
-  let section: 'none' | 'ouvi' | 'para-ouvir' = 'none';
+function parseArtistsIndex(content: string | null): {
+  listened: string[];
+  toListen: string[];
+} {
+  if (!content) return { listened: [], toListen: [] };
+  const listened: string[] = [];
+  const toListen: string[] = [];
+  const seenListened = new Set<string>();
+  const seenToListen = new Set<string>();
+
+  let section: 'none' | 'listened' | 'to-listen' = 'none';
   for (const rawLine of splitLines(content)) {
     const line = rawLine.trim();
-    if (/^###\s+ouvi\b/i.test(line)) {
-      section = 'ouvi';
+    if (LISTENED_HEADING_RE.test(line)) {
+      section = 'listened';
       continue;
     }
-    if (/^###\s+para\s+ouvir\b/i.test(line)) {
-      section = 'para-ouvir';
+    if (TO_LISTEN_HEADING_RE.test(line)) {
+      section = 'to-listen';
       continue;
     }
     if (/^#{1,6}\s+/.test(line)) {
@@ -199,20 +248,20 @@ function parseArtistasIndex(content: string | null): {
     if (m) {
       const name = m[1].trim();
       if (!name) continue;
-      if (section === 'ouvi') {
-        if (!seenOuvi.has(name.toLowerCase())) {
-          seenOuvi.add(name.toLowerCase());
-          ouvi.push(name);
+      if (section === 'listened') {
+        if (!seenListened.has(name.toLowerCase())) {
+          seenListened.add(name.toLowerCase());
+          listened.push(name);
         }
-      } else if (section === 'para-ouvir') {
-        if (!seenPara.has(name.toLowerCase())) {
-          seenPara.add(name.toLowerCase());
-          paraOuvir.push(name);
+      } else if (section === 'to-listen') {
+        if (!seenToListen.has(name.toLowerCase())) {
+          seenToListen.add(name.toLowerCase());
+          toListen.push(name);
         }
       }
     }
   }
-  return { ouvi, paraOuvir };
+  return { listened, toListen };
 }
 
 function parseArtistNote(content: string | null): string[] {
@@ -251,9 +300,12 @@ function parseAlbumNote(content: string | null): {
   for (const rawLine of lines) {
     const trimmed = rawLine.trim();
     if (!inLikedSongs) {
-      if (!date && DD_MM_YYYY_RE.test(trimmed)) {
-        date = trimmed;
-        continue;
+      if (!date) {
+        const parsedRelease = parseNormalizedReleaseDate(trimmed);
+        if (parsedRelease) {
+          date = parsedRelease;
+          continue;
+        }
       }
       if (!artistName) {
         const artistMatch = STANDALONE_WIKILINK_RE.exec(rawLine);
@@ -317,7 +369,11 @@ export function formatAlbumMarkdown(input: {
   lineEnding?: '\r\n' | '\n';
 }): string {
   const eol = input.lineEnding ?? '\n';
-  const lines: string[] = [input.date, `[[${input.artistName}]]`];
+  const lines: string[] = [];
+  if (input.date.trim()) {
+    lines.push(input.date.trim());
+  }
+  lines.push(`[[${input.artistName}]]`);
   if (input.rating !== undefined && Number.isFinite(input.rating)) {
     lines.push(`Rating: ${formatRatingNumber(input.rating)}/10`);
   }
@@ -378,81 +434,164 @@ function insertBulletBeforeTrailingEmpty(
   return next;
 }
 
-function updateArtistasIndexContent(
+function updateArtistsIndexContent(
   existing: string | null,
   artistName: string,
-  targetStatus: 'ouvi' | 'para-ouvir'
+  targetStatus: 'listened' | 'to-listen'
 ): string {
   const eol = detectLineEnding(existing);
   const rawLines = existing
     ? splitLines(existing)
-    : ['### Ouvi', '- ', '', '### Para Ouvir', '- '];
+    : ['### Listened', '- ', '', '### To Listen', '- '];
 
-  const ouviIdx = rawLines.findIndex((l) => /^###\s+ouvi\b/i.test(l.trim()));
-  const paraIdx = rawLines.findIndex((l) => /^###\s+para\s+ouvir\b/i.test(l.trim()));
+  const listenedIdx = rawLines.findIndex((l) => LISTENED_HEADING_RE.test(l.trim()));
+  const toListenIdx = rawLines.findIndex((l) => TO_LISTEN_HEADING_RE.test(l.trim()));
 
   const lines = [...rawLines];
-  if (ouviIdx === -1) {
-    lines.unshift('### Ouvi', '- ', '');
+  if (listenedIdx === -1) {
+    lines.unshift('### Listened', '- ', '');
   }
-  if (paraIdx === -1 && !lines.some((l) => /^###\s+para\s+ouvir\b/i.test(l.trim()))) {
-    lines.push('', '### Para Ouvir', '- ');
+  if (
+    toListenIdx === -1 &&
+    !lines.some((l) => TO_LISTEN_HEADING_RE.test(l.trim()))
+  ) {
+    lines.push('', '### To Listen', '- ');
   }
 
   // Recompute heading indices after any normalization
-  const hOuvi = lines.findIndex((l) => /^###\s+ouvi\b/i.test(l.trim()));
-  const hPara = lines.findIndex((l) => /^###\s+para\s+ouvir\b/i.test(l.trim()));
+  const hListened = lines.findIndex((l) => LISTENED_HEADING_RE.test(l.trim()));
+  const hToListen = lines.findIndex((l) => TO_LISTEN_HEADING_RE.test(l.trim()));
 
   // Extract section ranges cleanly
-  const firstHeading = Math.min(hOuvi, hPara);
-  const secondHeading = Math.max(hOuvi, hPara);
-  const isOuviFirst = hOuvi < hPara;
+  const firstHeading = Math.min(hListened, hToListen);
+  const secondHeading = Math.max(hListened, hToListen);
+  const isListenedFirst = hListened < hToListen;
 
   const prefix = lines.slice(0, firstHeading);
   const firstSectionLines = lines.slice(firstHeading + 1, secondHeading);
   const secondSectionLines = lines.slice(secondHeading + 1);
 
-  let ouviLines = isOuviFirst ? firstSectionLines : secondSectionLines;
-  let paraLines = isOuviFirst ? secondSectionLines : firstSectionLines;
+  let listenedLines = isListenedFirst ? firstSectionLines : secondSectionLines;
+  let toListenLines = isListenedFirst ? secondSectionLines : firstSectionLines;
 
   const isTargetArtist = (line: string) => {
     const m = WIKILINK_BULLET_RE.exec(line);
     return Boolean(m && m[1].trim().toLowerCase() === artistName.toLowerCase());
   };
 
-  if (targetStatus === 'ouvi') {
-    paraLines = paraLines.filter((l) => !isTargetArtist(l));
-    ouviLines = insertBulletBeforeTrailingEmpty(
-      ouviLines,
+  if (targetStatus === 'listened') {
+    toListenLines = toListenLines.filter((l) => !isTargetArtist(l));
+    listenedLines = insertBulletBeforeTrailingEmpty(
+      listenedLines,
       `- [[${artistName}]]`,
       artistName
     );
   } else {
-    ouviLines = ouviLines.filter((l) => !isTargetArtist(l));
-    paraLines = insertBulletBeforeTrailingEmpty(
-      paraLines,
+    listenedLines = listenedLines.filter((l) => !isTargetArtist(l));
+    toListenLines = insertBulletBeforeTrailingEmpty(
+      toListenLines,
       `- [[${artistName}]]`,
       artistName
     );
   }
 
-  const rebuilt = isOuviFirst
+  const rebuilt = isListenedFirst
     ? [
         ...prefix,
-        lines[hOuvi],
-        ...ouviLines,
-        lines[hPara],
-        ...paraLines,
+        lines[hListened],
+        ...listenedLines,
+        lines[hToListen],
+        ...toListenLines,
       ]
     : [
         ...prefix,
-        lines[hPara],
-        ...paraLines,
-        lines[hOuvi],
-        ...ouviLines,
+        lines[hToListen],
+        ...toListenLines,
+        lines[hListened],
+        ...listenedLines,
       ];
 
   return rebuilt.join(eol);
+}
+
+async function resolveVaultLayout(resolvedRoot: string): Promise<{
+  artistsIndexPath: string;
+  albumsIndexPath: string;
+  artistsDir: string;
+  albumsDir: string;
+  hasArtistsIndex: boolean;
+  hasAlbumsIndex: boolean;
+  hasArtistsDir: boolean;
+  hasAlbumsDir: boolean;
+}> {
+  const enArtistsIdx = assertInsideVaultDir(
+    resolvedRoot,
+    path.join(resolvedRoot, 'Artists.md')
+  );
+  const legacyArtistsIdx = assertInsideVaultDir(
+    resolvedRoot,
+    path.join(resolvedRoot, 'Artistas.md')
+  );
+  const enAlbumsIdx = assertInsideVaultDir(
+    resolvedRoot,
+    path.join(resolvedRoot, 'Albums.md')
+  );
+  const legacyAlbumsIdx = assertInsideVaultDir(
+    resolvedRoot,
+    path.join(resolvedRoot, 'Álbuns.md')
+  );
+  const enArtistsDir = assertInsideVaultDir(
+    resolvedRoot,
+    path.join(resolvedRoot, 'Artists')
+  );
+  const legacyArtistsDir = assertInsideVaultDir(
+    resolvedRoot,
+    path.join(resolvedRoot, 'Artistas')
+  );
+  const enAlbumsDir = assertInsideVaultDir(
+    resolvedRoot,
+    path.join(resolvedRoot, 'Albums')
+  );
+  const legacyAlbumsDir = assertInsideVaultDir(
+    resolvedRoot,
+    path.join(resolvedRoot, 'Álbuns')
+  );
+
+  const [
+    hasEnArtistsIdx,
+    hasLegacyArtistsIdx,
+    hasEnAlbumsIdx,
+    hasLegacyAlbumsIdx,
+    hasEnArtistsDir,
+    hasLegacyArtistsDir,
+    hasEnAlbumsDir,
+    hasLegacyAlbumsDir,
+  ] = await Promise.all([
+    pathExists(enArtistsIdx),
+    pathExists(legacyArtistsIdx),
+    pathExists(enAlbumsIdx),
+    pathExists(legacyAlbumsIdx),
+    pathExists(enArtistsDir),
+    pathExists(legacyArtistsDir),
+    pathExists(enAlbumsDir),
+    pathExists(legacyAlbumsDir),
+  ]);
+
+  const useLegacyArtistsIdx = !hasEnArtistsIdx && hasLegacyArtistsIdx;
+  const useLegacyAlbumsIdx = !hasEnAlbumsIdx && hasLegacyAlbumsIdx;
+  const useLegacyArtistsDir = !hasEnArtistsDir && hasLegacyArtistsDir;
+  const useLegacyAlbumsDir = !hasEnAlbumsDir && hasLegacyAlbumsDir;
+
+  return {
+    artistsIndexPath: useLegacyArtistsIdx ? legacyArtistsIdx : enArtistsIdx,
+    albumsIndexPath: useLegacyAlbumsIdx ? legacyAlbumsIdx : enAlbumsIdx,
+    artistsDir: useLegacyArtistsDir ? legacyArtistsDir : enArtistsDir,
+    albumsDir: useLegacyAlbumsDir ? legacyAlbumsDir : enAlbumsDir,
+    hasArtistsIndex: hasEnArtistsIdx || hasLegacyArtistsIdx,
+    hasAlbumsIndex: hasEnAlbumsIdx || hasLegacyAlbumsIdx,
+    hasArtistsDir: hasEnArtistsDir || hasLegacyArtistsDir,
+    hasAlbumsDir: hasEnAlbumsDir || hasLegacyAlbumsDir,
+  };
 }
 
 export async function readMusicLibrary(vaultPathRaw: string): Promise<MusicLibraryState> {
@@ -464,10 +603,10 @@ export async function readMusicLibrary(vaultPathRaw: string): Promise<MusicLibra
       vaultPath,
       defaultVaultPath: DEFAULT_MUSIC_VAULT_PATH,
       exists: false,
-      hasArtistasIndex: false,
-      hasAlbunsIndex: false,
-      hasArtistasDir: false,
-      hasAlbunsDir: false,
+      hasArtistsIndex: false,
+      hasAlbumsIndex: false,
+      hasArtistsDir: false,
+      hasAlbumsDir: false,
       error: `Windows path configured (${vaultPath}). Run Tempo locally on your PC or set an accessible folder path.`,
       artists: [],
       albums: [],
@@ -481,53 +620,30 @@ export async function readMusicLibrary(vaultPathRaw: string): Promise<MusicLibra
       vaultPath: resolvedRoot,
       defaultVaultPath: DEFAULT_MUSIC_VAULT_PATH,
       exists: false,
-      hasArtistasIndex: false,
-      hasAlbunsIndex: false,
-      hasArtistasDir: false,
-      hasAlbunsDir: false,
+      hasArtistsIndex: false,
+      hasAlbumsIndex: false,
+      hasArtistsDir: false,
+      hasAlbumsDir: false,
       error: `Folder not found on this machine: ${resolvedRoot}`,
       artists: [],
       albums: [],
     };
   }
 
-  const artistasIndexPath = assertInsideVaultDir(
-    resolvedRoot,
-    path.join(resolvedRoot, 'Artistas.md')
-  );
-  const albunsIndexPath = assertInsideVaultDir(
-    resolvedRoot,
-    path.join(resolvedRoot, 'Álbuns.md')
-  );
-  const artistasDir = assertInsideVaultDir(
-    resolvedRoot,
-    path.join(resolvedRoot, 'Artistas')
-  );
-  const albunsDir = assertInsideVaultDir(
-    resolvedRoot,
-    path.join(resolvedRoot, 'Álbuns')
-  );
+  const layout = await resolveVaultLayout(resolvedRoot);
 
-  const [hasArtistasIndex, hasAlbunsIndex, hasArtistasDir, hasAlbunsDir] =
-    await Promise.all([
-      pathExists(artistasIndexPath),
-      pathExists(albunsIndexPath),
-      pathExists(artistasDir),
-      pathExists(albunsDir),
-    ]);
-
-  const [artistasIndexRaw, albunsIndexRaw] = await Promise.all([
-    readUtf8IfExists(artistasIndexPath),
-    readUtf8IfExists(albunsIndexPath),
+  const [artistsIndexRaw, albumsIndexRaw] = await Promise.all([
+    readUtf8IfExists(layout.artistsIndexPath),
+    readUtf8IfExists(layout.albumsIndexPath),
   ]);
 
-  const { ouvi, paraOuvir } = parseArtistasIndex(artistasIndexRaw);
-  const indexedAlbums = parseAlbunsIndex(albunsIndexRaw);
+  const { listened, toListen } = parseArtistsIndex(artistsIndexRaw);
+  const indexedAlbums = parseAlbumsIndex(albumsIndexRaw);
 
   // Read directory listings
   const artistFiles = new Map<string, string>();
-  if (hasArtistasDir) {
-    const entries = await fs.readdir(artistasDir, { withFileTypes: true });
+  if (layout.hasArtistsDir) {
+    const entries = await fs.readdir(layout.artistsDir, { withFileTypes: true });
     for (const ent of entries) {
       if (ent.isFile() && ent.name.toLowerCase().endsWith('.md')) {
         const base = ent.name.slice(0, -3);
@@ -537,8 +653,8 @@ export async function readMusicLibrary(vaultPathRaw: string): Promise<MusicLibra
   }
 
   const albumFiles = new Map<string, string>();
-  if (hasAlbunsDir) {
-    const entries = await fs.readdir(albunsDir, { withFileTypes: true });
+  if (layout.hasAlbumsDir) {
+    const entries = await fs.readdir(layout.albumsDir, { withFileTypes: true });
     for (const ent of entries) {
       if (ent.isFile() && ent.name.toLowerCase().endsWith('.md')) {
         const base = ent.name.slice(0, -3);
@@ -553,14 +669,14 @@ export async function readMusicLibrary(vaultPathRaw: string): Promise<MusicLibra
     { name: string; status: MusicArtistStatus; inIndex: boolean }
   >();
 
-  for (const name of ouvi) {
-    artistMap.set(name.toLowerCase(), { name, status: 'ouvi', inIndex: true });
+  for (const name of listened) {
+    artistMap.set(name.toLowerCase(), { name, status: 'listened', inIndex: true });
   }
-  for (const name of paraOuvir) {
+  for (const name of toListen) {
     if (!artistMap.has(name.toLowerCase())) {
       artistMap.set(name.toLowerCase(), {
         name,
-        status: 'para-ouvir',
+        status: 'to-listen',
         inIndex: true,
       });
     }
@@ -579,10 +695,10 @@ export async function readMusicLibrary(vaultPathRaw: string): Promise<MusicLibra
     Array.from(artistMap.entries()).map(async ([lowerName, meta]) => {
       const fileName = artistFiles.get(lowerName) ?? `${meta.name}.md`;
       const fullPath = assertInsideVaultDir(
-        artistasDir,
-        path.join(artistasDir, fileName)
+        layout.artistsDir,
+        path.join(layout.artistsDir, fileName)
       );
-      const rawContent = hasArtistasDir ? await readUtf8IfExists(fullPath) : null;
+      const rawContent = layout.hasArtistsDir ? await readUtf8IfExists(fullPath) : null;
       let updatedAt: string | undefined;
       if (rawContent !== null) {
         try {
@@ -621,10 +737,10 @@ export async function readMusicLibrary(vaultPathRaw: string): Promise<MusicLibra
     Array.from(albumMap.entries()).map(async ([lowerTitle, meta]) => {
       const fileName = albumFiles.get(lowerTitle) ?? `${meta.title}.md`;
       const fullPath = assertInsideVaultDir(
-        albunsDir,
-        path.join(albunsDir, fileName)
+        layout.albumsDir,
+        path.join(layout.albumsDir, fileName)
       );
-      const rawContent = hasAlbunsDir ? await readUtf8IfExists(fullPath) : null;
+      const rawContent = layout.hasAlbumsDir ? await readUtf8IfExists(fullPath) : null;
       const parsed = parseAlbumNote(rawContent);
       let updatedAt: string | undefined;
       if (rawContent !== null) {
@@ -664,10 +780,10 @@ export async function readMusicLibrary(vaultPathRaw: string): Promise<MusicLibra
     vaultPath: resolvedRoot,
     defaultVaultPath: DEFAULT_MUSIC_VAULT_PATH,
     exists: true,
-    hasArtistasIndex,
-    hasAlbunsIndex,
-    hasArtistasDir,
-    hasAlbunsDir,
+    hasArtistsIndex: layout.hasArtistsIndex,
+    hasAlbumsIndex: layout.hasAlbumsIndex,
+    hasArtistsDir: layout.hasArtistsDir,
+    hasAlbumsDir: layout.hasAlbumsDir,
     artists,
     albums,
   };
@@ -684,31 +800,19 @@ export async function initializeMusicVaultStructure(
     const resolvedRoot = path.resolve(cleanRoot);
     await fs.mkdir(resolvedRoot, { recursive: true });
 
-    const artistasDir = assertInsideVaultDir(
-      resolvedRoot,
-      path.join(resolvedRoot, 'Artistas')
-    );
-    const albunsDir = assertInsideVaultDir(
-      resolvedRoot,
-      path.join(resolvedRoot, 'Álbuns')
-    );
-    const artistasIndex = assertInsideVaultDir(
-      resolvedRoot,
-      path.join(resolvedRoot, 'Artistas.md')
-    );
-    const albunsIndex = assertInsideVaultDir(
-      resolvedRoot,
-      path.join(resolvedRoot, 'Álbuns.md')
-    );
+    const layout = await resolveVaultLayout(resolvedRoot);
 
-    await fs.mkdir(artistasDir, { recursive: true });
-    await fs.mkdir(albunsDir, { recursive: true });
+    await fs.mkdir(layout.artistsDir, { recursive: true });
+    await fs.mkdir(layout.albumsDir, { recursive: true });
 
-    if (!(await pathExists(artistasIndex))) {
-      await atomicWriteUtf8(artistasIndex, '### Ouvi\n- \n\n### Para Ouvir\n- \n');
+    if (!(await pathExists(layout.artistsIndexPath))) {
+      await atomicWriteUtf8(
+        layout.artistsIndexPath,
+        '### Listened\n- \n\n### To Listen\n- \n'
+      );
     }
-    if (!(await pathExists(albunsIndex))) {
-      await atomicWriteUtf8(albunsIndex, '- \n');
+    if (!(await pathExists(layout.albumsIndexPath))) {
+      await atomicWriteUtf8(layout.albumsIndexPath, '- \n');
     }
 
     return readMusicLibrary(resolvedRoot);
@@ -750,9 +854,15 @@ export async function saveAlbumToVault(
     }
     const safeArtistBase = toSafeMarkdownBaseName(artistName);
 
-    const date = isValidDisplayDate(input.date)
-      ? input.date.trim()
-      : formatTodayDisplayDate();
+    const rawDate = typeof input.date === 'string' ? input.date.trim() : '';
+    let date = '';
+    if (rawDate) {
+      const normalized = parseNormalizedReleaseDate(rawDate);
+      if (normalized === null) {
+        throw new Error('Release date must be DD/MM/YYYY, MM/YYYY, or YYYY');
+      }
+      date = normalized;
+    }
 
     const rating = normalizeAlbumRating(input.rating);
 
@@ -768,21 +878,14 @@ export async function saveAlbumToVault(
       });
     }
 
-    const artistasDir = assertInsideVaultDir(
-      resolvedRoot,
-      path.join(resolvedRoot, 'Artistas')
-    );
-    const albunsDir = assertInsideVaultDir(
-      resolvedRoot,
-      path.join(resolvedRoot, 'Álbuns')
-    );
-    await fs.mkdir(artistasDir, { recursive: true });
-    await fs.mkdir(albunsDir, { recursive: true });
+    const layout = await resolveVaultLayout(resolvedRoot);
+    await fs.mkdir(layout.artistsDir, { recursive: true });
+    await fs.mkdir(layout.albumsDir, { recursive: true });
 
-    // 1. Write Álbuns/<Album>.md
+    // 1. Write Albums/<Album>.md
     const albumFilePath = assertInsideVaultDir(
-      albunsDir,
-      path.join(albunsDir, `${safeAlbumBase}.md`)
+      layout.albumsDir,
+      path.join(layout.albumsDir, `${safeAlbumBase}.md`)
     );
     const existingAlbumRaw = await readUtf8IfExists(albumFilePath);
     const albumMarkdown = formatAlbumMarkdown({
@@ -804,33 +907,29 @@ export async function saveAlbumToVault(
         sanitizeObsidianName(input.originalTitle, 140)
       );
       const oldPath = assertInsideVaultDir(
-        albunsDir,
-        path.join(albunsDir, `${oldBase}.md`)
+        layout.albumsDir,
+        path.join(layout.albumsDir, `${oldBase}.md`)
       );
       if (await pathExists(oldPath)) {
         await fs.unlink(oldPath);
       }
     }
 
-    // 2. Update Álbuns.md index
-    const albunsIndexPath = assertInsideVaultDir(
-      resolvedRoot,
-      path.join(resolvedRoot, 'Álbuns.md')
-    );
-    const albunsIndexRaw = await readUtf8IfExists(albunsIndexPath);
-    const albunsEol = detectLineEnding(albunsIndexRaw);
-    const existingAlbumLines = albunsIndexRaw ? splitLines(albunsIndexRaw) : ['- '];
+    // 2. Update Albums.md index
+    const albumsIndexRaw = await readUtf8IfExists(layout.albumsIndexPath);
+    const albumsEol = detectLineEnding(albumsIndexRaw);
+    const existingAlbumLines = albumsIndexRaw ? splitLines(albumsIndexRaw) : ['- '];
     const updatedAlbumLines = insertBulletBeforeTrailingEmpty(
       existingAlbumLines,
       `- [[${safeAlbumBase}]]`,
       safeAlbumBase
     );
-    await atomicWriteUtf8(albunsIndexPath, updatedAlbumLines.join(albunsEol));
+    await atomicWriteUtf8(layout.albumsIndexPath, updatedAlbumLines.join(albumsEol));
 
-    // 3. Create or update Artistas/<Artist>.md
+    // 3. Create or update Artists/<Artist>.md
     const artistFilePath = assertInsideVaultDir(
-      artistasDir,
-      path.join(artistasDir, `${safeArtistBase}.md`)
+      layout.artistsDir,
+      path.join(layout.artistsDir, `${safeArtistBase}.md`)
     );
     const existingArtistRaw = await readUtf8IfExists(artistFilePath);
     const artistEol = detectLineEnding(existingArtistRaw);
@@ -844,18 +943,14 @@ export async function saveAlbumToVault(
     );
     await atomicWriteUtf8(artistFilePath, updatedArtistLines.join(artistEol));
 
-    // 4. Update Artistas.md -> ensure under ### Ouvi (and promote from ### Para Ouvir)
-    const artistasIndexPath = assertInsideVaultDir(
-      resolvedRoot,
-      path.join(resolvedRoot, 'Artistas.md')
-    );
-    const artistasIndexRaw = await readUtf8IfExists(artistasIndexPath);
-    const nextArtistasIndex = updateArtistasIndexContent(
-      artistasIndexRaw,
+    // 4. Update Artists.md -> ensure under ### Listened (and promote from ### To Listen)
+    const artistsIndexRaw = await readUtf8IfExists(layout.artistsIndexPath);
+    const nextArtistsIndex = updateArtistsIndexContent(
+      artistsIndexRaw,
       safeArtistBase,
-      'ouvi'
+      'listened'
     );
-    await atomicWriteUtf8(artistasIndexPath, nextArtistasIndex);
+    await atomicWriteUtf8(layout.artistsIndexPath, nextArtistsIndex);
 
     return readMusicLibrary(resolvedRoot);
   });
@@ -864,7 +959,7 @@ export async function saveAlbumToVault(
 export interface SaveArtistInput {
   vaultPath: string;
   name: string;
-  status: 'ouvi' | 'para-ouvir';
+  status: 'listened' | 'to-listen';
   albums: string[];
   createFile?: boolean;
 }
@@ -887,8 +982,8 @@ export async function saveArtistToVault(
       throw new Error('Artist name is required');
     }
     const safeArtistBase = toSafeMarkdownBaseName(name);
-    const status: 'ouvi' | 'para-ouvir' =
-      input.status === 'para-ouvir' ? 'para-ouvir' : 'ouvi';
+    const status: 'listened' | 'to-listen' =
+      input.status === 'to-listen' ? 'to-listen' : 'listened';
 
     const cleanAlbums: string[] = [];
     const seen = new Set<string>();
@@ -900,19 +995,16 @@ export async function saveArtistToVault(
       }
     }
 
-    const artistasDir = assertInsideVaultDir(
-      resolvedRoot,
-      path.join(resolvedRoot, 'Artistas')
-    );
-    await fs.mkdir(artistasDir, { recursive: true });
+    const layout = await resolveVaultLayout(resolvedRoot);
+    await fs.mkdir(layout.artistsDir, { recursive: true });
 
     const artistFilePath = assertInsideVaultDir(
-      artistasDir,
-      path.join(artistasDir, `${safeArtistBase}.md`)
+      layout.artistsDir,
+      path.join(layout.artistsDir, `${safeArtistBase}.md`)
     );
     const existingArtistRaw = await readUtf8IfExists(artistFilePath);
 
-    // Create/update Artistas/<Artist>.md when albums are provided or file already exists or explicitly requested
+    // Create/update Artists/<Artist>.md when albums are provided or file already exists or explicitly requested
     if (
       cleanAlbums.length > 0 ||
       existingArtistRaw !== null ||
@@ -925,18 +1017,14 @@ export async function saveArtistToVault(
       await atomicWriteUtf8(artistFilePath, content);
     }
 
-    // Update Artistas.md section
-    const artistasIndexPath = assertInsideVaultDir(
-      resolvedRoot,
-      path.join(resolvedRoot, 'Artistas.md')
-    );
-    const artistasIndexRaw = await readUtf8IfExists(artistasIndexPath);
-    const nextArtistasIndex = updateArtistasIndexContent(
-      artistasIndexRaw,
+    // Update Artists.md section
+    const artistsIndexRaw = await readUtf8IfExists(layout.artistsIndexPath);
+    const nextArtistsIndex = updateArtistsIndexContent(
+      artistsIndexRaw,
       safeArtistBase,
       status
     );
-    await atomicWriteUtf8(artistasIndexPath, nextArtistasIndex);
+    await atomicWriteUtf8(layout.artistsIndexPath, nextArtistsIndex);
 
     return readMusicLibrary(resolvedRoot);
   });

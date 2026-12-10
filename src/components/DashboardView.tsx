@@ -273,10 +273,10 @@ export function DashboardView({
   const latestFieldNote = fieldNotes[0] ?? null;
 
   // 5. Music Snapshot
-  const paraOuvirArtists = useMemo(
+  const toListenArtists = useMemo(
     () =>
       (musicLibrary?.artists ?? [])
-        .filter((a) => a.status === 'para-ouvir')
+        .filter((a) => a.status === 'to-listen')
         .slice(0, 3),
     [musicLibrary]
   );
@@ -1051,16 +1051,16 @@ export function DashboardView({
                   <span className="font-mono-tabular text-[11px] text-slate-400 hidden sm:inline">
                     · {musicLibrary.albums.length} Albums ·{' '}
                     {
-                      musicLibrary.artists.filter((a) => a.status === 'ouvi')
+                      musicLibrary.artists.filter((a) => a.status === 'listened')
                         .length
                     }{' '}
-                    Ouvi ·{' '}
+                    Listened ·{' '}
                     {
                       musicLibrary.artists.filter(
-                        (a) => a.status === 'para-ouvir'
+                        (a) => a.status === 'to-listen'
                       ).length
                     }{' '}
-                    Para Ouvir
+                    To Listen
                   </span>
                 )}
               </div>
@@ -1096,15 +1096,15 @@ export function DashboardView({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-1 border-t border-white/[0.06]">
                 <div className="space-y-1.5">
                   <p className="text-[11px] font-medium text-slate-400">
-                    Up Next (Para Ouvir)
+                    Up Next (To Listen)
                   </p>
-                  {paraOuvirArtists.length === 0 ? (
+                  {toListenArtists.length === 0 ? (
                     <p className="text-xs text-slate-500">
-                      No artists queued in Para Ouvir.
+                      No artists queued in To Listen.
                     </p>
                   ) : (
                     <ul className="divide-y divide-white/[0.05]">
-                      {paraOuvirArtists.map((artist) => (
+                      {toListenArtists.map((artist) => (
                         <li
                           key={artist.id}
                           className="py-1.5 flex items-center justify-between gap-2 text-xs"
@@ -1147,15 +1147,28 @@ export function DashboardView({
                       {recentRatedAlbums.map((album) => (
                         <li
                           key={album.id}
-                          className="py-1.5 flex items-center justify-between gap-2 text-xs"
+                          className="py-1.5 flex items-center justify-between gap-2.5 text-xs"
                         >
-                          <div className="min-w-0">
-                            <p className="text-slate-100 truncate">
-                              {album.title}
-                            </p>
-                            <p className="text-[11px] text-slate-400 truncate">
-                              {album.artistName || 'Unknown artist'}
-                            </p>
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {album.coverUrl ? (
+                              <img
+                                src={album.coverUrl}
+                                alt={`${album.title} cover`}
+                                className="w-8 h-8 rounded object-cover border border-white/[0.12] shrink-0 bg-[#090D16]"
+                              />
+                            ) : (
+                              <div className="w-8 h-8 rounded border border-white/[0.08] bg-[#090D16] flex items-center justify-center text-slate-600 shrink-0">
+                                <Disc3 size={13} />
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <p className="text-slate-100 truncate">
+                                {album.title}
+                              </p>
+                              <p className="text-[11px] text-slate-400 truncate">
+                                {album.artistName || 'Unknown artist'}
+                              </p>
+                            </div>
                           </div>
                           <span className="font-mono-tabular text-xs font-semibold text-emerald-300 shrink-0">
                             {album.rating !== undefined

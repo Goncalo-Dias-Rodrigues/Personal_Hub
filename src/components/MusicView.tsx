@@ -6,6 +6,7 @@ import {
   Disc3,
   FolderCheck,
   FolderOpen,
+  ImagePlus,
   Link2,
   ListMusic,
   Plus,
@@ -14,11 +15,13 @@ import {
   Search,
   Star,
   Trash2,
+  Upload,
   UserPlus,
   Users,
+  X,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { DragEvent, FormEvent } from 'react';
 import { useCalendar } from '../context/CalendarContext';
 import type {
   MusicAlbum,
@@ -37,7 +40,7 @@ interface MusicViewProps {
   }) => void;
 }
 
-type MusicFilterTab = 'albums' | 'ouvi' | 'para-ouvir' | 'rankings';
+type MusicFilterTab = 'albums' | 'listened' | 'to-listen' | 'rankings';
 type EditorKind = 'album' | 'artist';
 type RankingSortKey =
   | 'rating-desc'
@@ -53,32 +56,90 @@ type RankingQuickFilter = 'all' | 'rated' | 'starred';
 const RANKING_SORT_OPTIONS: { id: RankingSortKey; label: string }[] = [
   { id: 'rating-desc', label: 'Highest Rating (10 → 0)' },
   { id: 'rating-asc', label: 'Lowest Rating (0 → 10)' },
-  { id: 'date-desc', label: 'Date Listened (Newest)' },
-  { id: 'date-asc', label: 'Date Listened (Oldest)' },
+  { id: 'date-desc', label: 'Release Date (Newest)' },
+  { id: 'date-asc', label: 'Release Date (Oldest)' },
   { id: 'starred-desc', label: 'Most ★ Starred Songs' },
   { id: 'liked-desc', label: 'Most Liked Songs' },
   { id: 'title-asc', label: 'Album Title (A–Z)' },
   { id: 'artist-asc', label: 'Artist Name (A–Z)' },
 ];
 
-function getTodayDdMmYyyy(): string {
-  const d = new Date();
-  const dd = String(d.getDate()).padStart(2, '0');
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const yyyy = String(d.getFullYear());
-  return `${dd}/${mm}/${yyyy}`;
-}
-
 function ddMmYyyyToIso(val: string): string {
-  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(val.trim());
+  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(val.trim());
   if (!m) return '';
-  return `${m[3]}-${m[2]}-${m[1]}`;
+  return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
 }
 
 function isoToDdMmYyyy(iso: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
   if (!m) return '';
   return `${m[3]}/${m[2]}/${m[1]}`;
+}
+
+function releaseDateSortKey(val: string): string {
+  const trimmed = val.trim();
+  if (!trimmed) return '';
+  const dmy = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(trimmed);
+  if (dmy) {
+    return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+  }
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (iso) {
+    return `${iso[1]}-${iso[2]}-${iso[3]}`;
+  }
+  const my = /^(\d{1,2})\/(\d{4})$/.exec(trimmed);
+  if (my) {
+    return `${my[2]}-${my[1].padStart(2, '0')}-00`;
+  }
+  const y = /^(\d{4})$/.exec(trimmed);
+  if (y) {
+    return `${y[1]}-00-00`;
+  }
+  return '';
+}
+
+function isValidReleaseDateInput(val: string): boolean {
+  const trimmed = val.trim();
+  if (!trimmed) return true;
+  if (/^\d{4}$/.test(trimmed)) {
+    const year = Number(trimmed);
+    return year >= 1800 && year <= 2100;
+  }
+  const my = /^(\d{1,2})\/(\d{4})$/.exec(trimmed);
+  if (my) {
+    const month = Number(my[1]);
+    const year = Number(my[2]);
+    return month >= 1 && month <= 12 && year >= 1000 && year <= 2100;
+  }
+  const dmy = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(trimmed);
+  if (dmy) {
+    const day = Number(dmy[1]);
+    const month = Number(dmy[2]);
+    const year = Number(dmy[3]);
+    const d = new Date(Date.UTC(year, month - 1, day));
+    return (
+      year >= 1000 &&
+      year <= 2100 &&
+      d.getUTCFullYear() === year &&
+      d.getUTCMonth() === month - 1 &&
+      d.getUTCDate() === day
+    );
+  }
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (iso) {
+    const year = Number(iso[1]);
+    const month = Number(iso[2]);
+    const day = Number(iso[3]);
+    const d = new Date(Date.UTC(year, month - 1, day));
+    return (
+      year >= 1000 &&
+      year <= 2100 &&
+      d.getUTCFullYear() === year &&
+      d.getUTCMonth() === month - 1 &&
+      d.getUTCDate() === day
+    );
+  }
+  return false;
 }
 
 function parseRatingInput(raw: string): number | undefined {
@@ -94,6 +155,42 @@ function formatRating(val: number): string {
   return Number.isInteger(rounded) ? String(rounded) : String(rounded);
 }
 
+const ALLOWED_COVER_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/jpg',
+  'image/webp',
+  'image/gif',
+]);
+const ALLOWED_COVER_EXT_RE = /\.(png|jpe?g|webp|gif)$/i;
+const MAX_COVER_BYTES = 6 * 1024 * 1024;
+
+function readCoverFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const validType =
+      ALLOWED_COVER_TYPES.has(file.type.toLowerCase()) ||
+      ALLOWED_COVER_EXT_RE.test(file.name);
+    if (!validType) {
+      reject(new Error('Please choose a PNG, JPG, WEBP, or GIF image.'));
+      return;
+    }
+    if (file.size > MAX_COVER_BYTES) {
+      reject(new Error('Image file must be under 6 MB.'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        resolve(reader.result);
+      } else {
+        reject(new Error('Failed to read image file.'));
+      }
+    };
+    reader.onerror = () => reject(new Error('Failed to read image file.'));
+    reader.readAsDataURL(file);
+  });
+}
+
 function buildAlbumPreview(
   date: string,
   artistName: string,
@@ -101,9 +198,13 @@ function buildAlbumPreview(
   likedSongs: MusicLikedSong[]
 ): string {
   const cleanArtist = artistName.trim() || 'Artist Name';
-  const cleanDate = date.trim() || getTodayDdMmYyyy();
+  const cleanDate = date.trim();
   const parsedRating = parseRatingInput(ratingInput);
-  const lines = [cleanDate, `[[${cleanArtist}]]`];
+  const lines: string[] = [];
+  if (cleanDate) {
+    lines.push(cleanDate);
+  }
+  lines.push(`[[${cleanArtist}]]`);
   if (parsedRating !== undefined) {
     lines.push(`Rating: ${formatRating(parsedRating)}/10`);
   }
@@ -158,8 +259,13 @@ export function MusicView({
   );
   const [albumTitle, setAlbumTitle] = useState('');
   const [albumArtist, setAlbumArtist] = useState('');
-  const [albumDate, setAlbumDate] = useState(() => getTodayDdMmYyyy());
+  const [albumDate, setAlbumDate] = useState('');
   const [albumRatingInput, setAlbumRatingInput] = useState('');
+  const [albumCoverUrl, setAlbumCoverUrl] = useState<string | undefined>(undefined);
+  const [pendingCoverDataUrl, setPendingCoverDataUrl] = useState<string | null>(null);
+  const [coverBusy, setCoverBusy] = useState(false);
+  const [isDraggingCover, setIsDraggingCover] = useState(false);
+  const coverInputRef = useRef<HTMLInputElement | null>(null);
   const [likedSongs, setLikedSongs] = useState<MusicLikedSong[]>([]);
   const [newSongInput, setNewSongInput] = useState('');
   const [newSongWikilink, setNewSongWikilink] = useState(false);
@@ -169,7 +275,7 @@ export function MusicView({
 
   // Artist editor fields
   const [artistName, setArtistName] = useState('');
-  const [artistStatus, setArtistStatus] = useState<'ouvi' | 'para-ouvir'>('para-ouvir');
+  const [artistStatus, setArtistStatus] = useState<'listened' | 'to-listen'>('to-listen');
   const [artistAlbums, setArtistAlbums] = useState<string[]>([]);
   const [newArtistAlbum, setNewArtistAlbum] = useState('');
 
@@ -200,8 +306,10 @@ export function MusicView({
     setOriginalAlbumTitle(undefined);
     setAlbumTitle(presetTitle);
     setAlbumArtist(presetArtist);
-    setAlbumDate(getTodayDdMmYyyy());
+    setAlbumDate('');
     setAlbumRatingInput('');
+    setAlbumCoverUrl(undefined);
+    setPendingCoverDataUrl(null);
     setLikedSongs([]);
     setNewSongInput('');
     setNewSongWikilink(false);
@@ -212,7 +320,7 @@ export function MusicView({
   }, []);
 
   const resetArtistForm = useCallback(
-    (defaultStatus: 'ouvi' | 'para-ouvir' = 'para-ouvir') => {
+    (defaultStatus: 'listened' | 'to-listen' = 'to-listen') => {
       setEditorKind('artist');
       setArtistName('');
       setArtistStatus(defaultStatus);
@@ -245,8 +353,8 @@ export function MusicView({
     return {
       albums: albums.length,
       rated,
-      ouvi: artists.filter((a) => a.status === 'ouvi').length,
-      paraOuvir: artists.filter((a) => a.status === 'para-ouvir').length,
+      listened: artists.filter((a) => a.status === 'listened').length,
+      toListen: artists.filter((a) => a.status === 'to-listen').length,
     };
   }, [library]);
 
@@ -274,7 +382,7 @@ export function MusicView({
     const starCount = (a: MusicAlbum) =>
       a.likedSongs.filter((s) => s.starred).length;
 
-    const isoDate = (a: MusicAlbum) => ddMmYyyyToIso(a.date);
+    const isoDate = (a: MusicAlbum) => releaseDateSortKey(a.date);
 
     list.sort((a, b) => {
       switch (rankingSort) {
@@ -346,9 +454,9 @@ export function MusicView({
   const filteredArtists = useMemo(() => {
     const list = library?.artists ?? [];
     const byStatus =
-      activeTab === 'ouvi'
-        ? list.filter((a) => a.status === 'ouvi' || a.status === 'unlisted')
-        : list.filter((a) => a.status === 'para-ouvir');
+      activeTab === 'listened'
+        ? list.filter((a) => a.status === 'listened' || a.status === 'unlisted')
+        : list.filter((a) => a.status === 'to-listen');
 
     if (!combinedQuery) return byStatus;
     return byStatus.filter(
@@ -371,10 +479,12 @@ export function MusicView({
     setOriginalAlbumTitle(album.hasFile ? album.title : undefined);
     setAlbumTitle(album.title);
     setAlbumArtist(album.artistName || '');
-    setAlbumDate(album.date || getTodayDdMmYyyy());
+    setAlbumDate(album.date || '');
     setAlbumRatingInput(
       album.rating !== undefined ? formatRating(album.rating) : ''
     );
+    setAlbumCoverUrl(album.coverUrl);
+    setPendingCoverDataUrl(null);
     setLikedSongs(
       album.likedSongs.length > 0
         ? album.likedSongs.map((s) => ({ ...s }))
@@ -389,7 +499,7 @@ export function MusicView({
   function selectArtistForEdit(artist: MusicArtist) {
     setEditorKind('artist');
     setArtistName(artist.name);
-    setArtistStatus(artist.status === 'para-ouvir' ? 'para-ouvir' : 'ouvi');
+    setArtistStatus(artist.status === 'to-listen' ? 'to-listen' : 'listened');
     setArtistAlbums([...artist.albums]);
     setNewArtistAlbum('');
     setErrorMsg(null);
@@ -493,6 +603,11 @@ export function MusicView({
       return;
     }
 
+    if (!isValidReleaseDateInput(albumDate)) {
+      setErrorMsg('Release date must be DD/MM/YYYY, MM/YYYY, or YYYY (or leave blank).');
+      return;
+    }
+
     let ratingPayload: number | null = null;
     if (albumRatingInput.trim() !== '') {
       const parsed = parseRatingInput(albumRatingInput);
@@ -514,7 +629,7 @@ export function MusicView({
           title: albumTitle.trim(),
           originalTitle: originalAlbumTitle,
           artistName: albumArtist.trim(),
-          date: albumDate.trim() || getTodayDdMmYyyy(),
+          date: albumDate.trim(),
           rating: ratingPayload,
           likedSongs: likedSongs
             .filter((s) => s.title.trim().length > 0)
@@ -529,7 +644,32 @@ export function MusicView({
       if (!res.ok) {
         throw new Error(data?.error || 'Could not write album markdown');
       }
-      setLibrary(data as MusicLibraryState);
+      let latestLibrary = data as MusicLibraryState;
+
+      if (pendingCoverDataUrl) {
+        const coverRes = await fetch('/api/music/albums/cover', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            albumTitle: albumTitle.trim(),
+            dataUrl: pendingCoverDataUrl,
+          }),
+        });
+        const coverData = await coverRes.json();
+        if (!coverRes.ok) {
+          throw new Error(
+            coverData?.error || 'Album saved, but cover photo upload failed'
+          );
+        }
+        latestLibrary = coverData as MusicLibraryState;
+        setPendingCoverDataUrl(null);
+      }
+
+      const matched = latestLibrary.albums.find(
+        (a) => a.title.toLowerCase() === albumTitle.trim().toLowerCase()
+      );
+      setLibrary(latestLibrary);
+      setAlbumCoverUrl(matched?.coverUrl);
       setOriginalAlbumTitle(albumTitle.trim());
       setStatusNotice(
         `Saved "${albumTitle.trim()}"${
@@ -540,6 +680,105 @@ export function MusicView({
       setErrorMsg(err instanceof Error ? err.message : 'Unable to save album');
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleSelectCoverFile(file: File | null | undefined) {
+    if (!file) return;
+    setErrorMsg(null);
+    setStatusNotice(null);
+    try {
+      const dataUrl = await readCoverFileAsDataUrl(file);
+      const cleanTitle = albumTitle.trim();
+      const isExistingAlbum =
+        Boolean(cleanTitle) &&
+        Boolean(
+          library?.albums.some(
+            (a) => a.title.toLowerCase() === cleanTitle.toLowerCase()
+          )
+        );
+
+      if (isExistingAlbum) {
+        setCoverBusy(true);
+        const res = await fetch('/api/music/albums/cover', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            albumTitle: cleanTitle,
+            dataUrl,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data?.error || 'Could not upload cover photo');
+        }
+        const nextLib = data as MusicLibraryState;
+        const matched = nextLib.albums.find(
+          (a) => a.title.toLowerCase() === cleanTitle.toLowerCase()
+        );
+        setLibrary(nextLib);
+        setAlbumCoverUrl(matched?.coverUrl);
+        setPendingCoverDataUrl(null);
+        setStatusNotice(`Linked cover photo to "${cleanTitle}"`);
+      } else {
+        setPendingCoverDataUrl(dataUrl);
+        setStatusNotice(
+          cleanTitle
+            ? `Cover photo ready for "${cleanTitle}" — click Save Album to link`
+            : 'Cover photo ready — enter album details and save to link'
+        );
+      }
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Unable to process cover photo'
+      );
+    } finally {
+      setCoverBusy(false);
+      if (coverInputRef.current) {
+        coverInputRef.current.value = '';
+      }
+    }
+  }
+
+  async function handleRemoveCoverPhoto() {
+    setErrorMsg(null);
+    setStatusNotice(null);
+    if (pendingCoverDataUrl) {
+      setPendingCoverDataUrl(null);
+      return;
+    }
+    const targetTitle = albumTitle.trim() || originalAlbumTitle;
+    if (!targetTitle || !albumCoverUrl) return;
+    setCoverBusy(true);
+    try {
+      const res = await fetch('/api/music/albums/cover', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ albumTitle: targetTitle }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || 'Could not remove cover photo');
+      }
+      setLibrary(data as MusicLibraryState);
+      setAlbumCoverUrl(undefined);
+      setStatusNotice(`Removed cover photo from "${targetTitle}"`);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Unable to remove cover photo'
+      );
+    } finally {
+      setCoverBusy(false);
+    }
+  }
+
+  function handleCoverDrop(e: DragEvent<HTMLElement>) {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingCover(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      void handleSelectCoverFile(file);
     }
   }
 
@@ -560,7 +799,7 @@ export function MusicView({
           name: artistName.trim(),
           status: artistStatus,
           albums: artistAlbums.map((a) => a.trim()).filter(Boolean),
-          createFile: artistAlbums.length > 0 || artistStatus === 'ouvi',
+          createFile: artistAlbums.length > 0 || artistStatus === 'listened',
         }),
       });
       const data = await res.json();
@@ -570,7 +809,7 @@ export function MusicView({
       setLibrary(data as MusicLibraryState);
       setStatusNotice(
         `Saved "${artistName.trim()}" under ${
-          artistStatus === 'ouvi' ? 'Ouvi' : 'Para Ouvir'
+          artistStatus === 'listened' ? 'Listened' : 'To Listen'
         }`
       );
     } catch (err) {
@@ -580,7 +819,7 @@ export function MusicView({
     }
   }
 
-  async function handlePromoteToOuvi(artist: MusicArtist) {
+  async function handlePromoteToListened(artist: MusicArtist) {
     setSaving(true);
     setErrorMsg(null);
     setStatusNotice(null);
@@ -590,7 +829,7 @@ export function MusicView({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: artist.name,
-          status: 'ouvi',
+          status: 'listened',
           albums: artist.albums,
           createFile: true,
         }),
@@ -600,7 +839,7 @@ export function MusicView({
         throw new Error(data?.error || 'Unable to move artist');
       }
       setLibrary(data as MusicLibraryState);
-      setStatusNotice(`Moved "${artist.name}" to Ouvi`);
+      setStatusNotice(`Moved "${artist.name}" to Listened`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to move artist');
     } finally {
@@ -642,7 +881,7 @@ export function MusicView({
             type="text"
             value={vaultPathInput}
             onChange={(e) => setVaultPathInput(e.target.value)}
-            placeholder="C:\Users\Gdrtu\Documents\Obsidian\Life\Life Long Goals\Música"
+            placeholder="C:\Users\YourName\Documents\Obsidian\Music"
             aria-label="Obsidian Music folder path"
             className="flex-1 min-w-0 h-8 px-3 rounded-md bg-[#090D16] border border-white/[0.1] font-mono-tabular text-xs text-slate-200 focus:outline-none focus:border-blue-500"
           />
@@ -671,9 +910,9 @@ export function MusicView({
           <span aria-hidden="true">·</span>
           <span>{stats.rated} Rated</span>
           <span aria-hidden="true">·</span>
-          <span>{stats.ouvi} Ouvi</span>
+          <span>{stats.listened} Listened</span>
           <span aria-hidden="true">·</span>
-          <span>{stats.paraOuvir} Para Ouvir</span>
+          <span>{stats.toListen} To Listen</span>
         </div>
       </div>
 
@@ -729,9 +968,9 @@ export function MusicView({
                 >
                   {(
                     [
-                      { id: 'albums', label: 'Álbuns' },
-                      { id: 'ouvi', label: 'Ouvi' },
-                      { id: 'para-ouvir', label: 'Para Ouvir' },
+                      { id: 'albums', label: 'Albums' },
+                      { id: 'listened', label: 'Listened' },
+                      { id: 'to-listen', label: 'To Listen' },
                       { id: 'rankings', label: 'Rankings' },
                     ] as { id: MusicFilterTab; label: string }[]
                   ).map((t) => (
@@ -814,7 +1053,7 @@ export function MusicView({
               <div className="col-span-1">#</div>
               <div className="col-span-4">Album & Starred Favourites</div>
               <div className="col-span-2">Artist</div>
-              <div className="col-span-2">Listened</div>
+              <div className="col-span-2">Release Date</div>
               <div className="col-span-1 text-right">Tracks</div>
               <div className="col-span-1 text-right">Rating</div>
               <div className="col-span-1 text-right">Actions</div>
@@ -852,19 +1091,32 @@ export function MusicView({
                         {String(idx + 1).padStart(2, '0')}
                       </div>
 
-                      <div className="col-span-4 min-w-0">
-                        <button
-                          type="button"
-                          onClick={() => selectAlbumForEdit(album, true)}
-                          className="text-sm font-medium text-slate-100 hover:text-blue-300 truncate block text-left w-full"
-                        >
-                          {album.title}
-                        </button>
-                        {starredTracks.length > 0 && (
-                          <div className="text-xs text-amber-300/90 truncate mt-0.5">
-                            ★ {starredTracks.map((s) => s.title).join(' · ')}
+                      <div className="col-span-4 min-w-0 flex items-center gap-3">
+                        {album.coverUrl ? (
+                          <img
+                            src={album.coverUrl}
+                            alt={`${album.title} cover`}
+                            className="w-9 h-9 rounded-md object-cover border border-white/[0.12] shrink-0 bg-[#090D16]"
+                          />
+                        ) : (
+                          <div className="w-9 h-9 rounded-md border border-white/[0.08] bg-[#090D16] flex items-center justify-center text-slate-600 shrink-0">
+                            <Disc3 size={15} />
                           </div>
                         )}
+                        <div className="min-w-0 flex-1">
+                          <button
+                            type="button"
+                            onClick={() => selectAlbumForEdit(album, true)}
+                            className="text-sm font-medium text-slate-100 hover:text-blue-300 truncate block text-left w-full"
+                          >
+                            {album.title}
+                          </button>
+                          {starredTracks.length > 0 && (
+                            <div className="text-xs text-amber-300/90 truncate mt-0.5">
+                              ★ {starredTracks.map((s) => s.title).join(' · ')}
+                            </div>
+                          )}
+                        </div>
                       </div>
 
                       <div className="col-span-2 text-xs text-slate-300 truncate">
@@ -935,7 +1187,7 @@ export function MusicView({
           </div>
         </div>
       ) : (
-        /* Main Split Body (Álbuns | Ouvi | Para Ouvir + Template Editor) */
+        /* Main Split Body (Albums | Listened | To Listen + Template Editor) */
         <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-5 p-6 overflow-hidden">
           {/* Left: Obsidian Library Browser */}
           <section className="lg:col-span-5 flex flex-col min-h-0 rounded-xl bg-[#0D1320] border border-white/[0.08] overflow-hidden">
@@ -948,9 +1200,9 @@ export function MusicView({
                 >
                   {(
                     [
-                      { id: 'albums', label: 'Álbuns' },
-                      { id: 'ouvi', label: 'Ouvi' },
-                      { id: 'para-ouvir', label: 'Para Ouvir' },
+                      { id: 'albums', label: 'Albums' },
+                      { id: 'listened', label: 'Listened' },
+                      { id: 'to-listen', label: 'To Listen' },
                       { id: 'rankings', label: 'Rankings' },
                     ] as { id: MusicFilterTab; label: string }[]
                   ).map((t) => (
@@ -984,7 +1236,7 @@ export function MusicView({
                     type="button"
                     onClick={() =>
                       resetArtistForm(
-                        activeTab === 'para-ouvir' ? 'para-ouvir' : 'ouvi'
+                        activeTab === 'to-listen' ? 'to-listen' : 'listened'
                       )
                     }
                     className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#141C2B] hover:bg-[#1C273C] border border-white/[0.08] text-xs font-medium text-slate-200 whitespace-nowrap shrink-0"
@@ -1050,36 +1302,49 @@ export function MusicView({
                         <button
                           type="button"
                           onClick={() => selectAlbumForEdit(album)}
-                          className="flex-1 min-w-0 text-left"
+                          className="flex-1 min-w-0 text-left flex items-center gap-3"
                         >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span className="text-sm font-medium text-slate-100 truncate">
-                              {album.title}
-                            </span>
-                            {album.rating !== undefined && (
-                              <span className="font-mono-tabular text-xs font-semibold text-emerald-300 shrink-0">
-                                {formatRating(album.rating)}/10
+                          {album.coverUrl ? (
+                            <img
+                              src={album.coverUrl}
+                              alt={`${album.title} cover`}
+                              className="w-10 h-10 rounded-md object-cover border border-white/[0.12] shrink-0 bg-[#090D16]"
+                            />
+                          ) : (
+                            <div className="w-10 h-10 rounded-md border border-white/[0.08] bg-[#090D16] flex items-center justify-center text-slate-600 shrink-0">
+                              <Disc3 size={16} />
+                            </div>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="text-sm font-medium text-slate-100 truncate">
+                                {album.title}
                               </span>
-                            )}
-                          </div>
-                          <div className="text-xs text-slate-400 flex items-center gap-1.5 truncate mt-0.5 font-mono-tabular">
-                            <span>{album.date || 'No date'}</span>
-                            <span aria-hidden="true">·</span>
-                            <span className="font-sans text-slate-300 truncate">
-                              {album.artistName || 'Unassigned artist'}
-                            </span>
-                            <span aria-hidden="true">·</span>
-                            <span>
-                              {album.hasFile
-                                ? `${album.likedSongs.length} liked`
-                                : 'Index only'}
-                            </span>
-                            {stars > 0 && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span className="text-amber-300">{stars}★</span>
-                              </>
-                            )}
+                              {album.rating !== undefined && (
+                                <span className="font-mono-tabular text-xs font-semibold text-emerald-300 shrink-0">
+                                  {formatRating(album.rating)}/10
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-xs text-slate-400 flex items-center gap-1.5 truncate mt-0.5 font-mono-tabular">
+                              <span title="Release date">{album.date || 'No release date'}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className="font-sans text-slate-300 truncate">
+                                {album.artistName || 'Unassigned artist'}
+                              </span>
+                              <span aria-hidden="true">·</span>
+                              <span>
+                                {album.hasFile
+                                  ? `${album.likedSongs.length} liked`
+                                  : 'Index only'}
+                              </span>
+                              {stars > 0 && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="text-amber-300">{stars}★</span>
+                                </>
+                              )}
+                            </div>
                           </div>
                         </button>
 
@@ -1131,7 +1396,7 @@ export function MusicView({
                     type="button"
                     onClick={() =>
                       resetArtistForm(
-                        activeTab === 'para-ouvir' ? 'para-ouvir' : 'ouvi'
+                        activeTab === 'to-listen' ? 'to-listen' : 'listened'
                       )
                     }
                     className="px-3 py-1.5 rounded-lg bg-[#141C2B] hover:bg-[#1C273C] border border-white/[0.1] text-xs font-semibold text-slate-200"
@@ -1175,12 +1440,12 @@ export function MusicView({
                         >
                           + Album
                         </button>
-                        {artist.status === 'para-ouvir' && (
+                        {artist.status === 'to-listen' && (
                           <button
                             type="button"
                             disabled={saving}
-                            onClick={() => handlePromoteToOuvi(artist)}
-                            title="Move from Para Ouvir to Ouvi"
+                            onClick={() => handlePromoteToListened(artist)}
+                            title="Move from To Listen to Listened"
                             className="p-1.5 rounded-md text-slate-400 hover:text-emerald-300 hover:bg-emerald-500/15 transition-colors"
                           >
                             <ArrowRight size={14} />
@@ -1205,7 +1470,7 @@ export function MusicView({
                             onCreateListenTask({
                               title: `Listen to ${artist.name}`,
                               description: `From Obsidian Music (${
-                                artist.status === 'para-ouvir' ? 'Para Ouvir' : 'Ouvi'
+                                artist.status === 'to-listen' ? 'To Listen' : 'Listened'
                               })`,
                               labels: ['Music'],
                             })
@@ -1307,7 +1572,7 @@ export function MusicView({
                         onScheduleListen({
                           title: `Listen: ${artistName.trim()}`,
                           description: `Obsidian Artist (${
-                            artistStatus === 'para-ouvir' ? 'Para Ouvir' : 'Ouvi'
+                            artistStatus === 'to-listen' ? 'To Listen' : 'Listened'
                           })`,
                         })
                       }
@@ -1322,7 +1587,7 @@ export function MusicView({
                         onCreateListenTask({
                           title: `Listen to ${artistName.trim()}`,
                           description: `Obsidian Artist (${
-                            artistStatus === 'para-ouvir' ? 'Para Ouvir' : 'Ouvi'
+                            artistStatus === 'to-listen' ? 'To Listen' : 'Listened'
                           })`,
                           labels: ['Music'],
                         })
@@ -1340,58 +1605,141 @@ export function MusicView({
             <div className="flex-1 overflow-y-auto p-5">
               {editorKind === 'album' ? (
                 <form onSubmit={handleSaveAlbum} className="space-y-5">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label
-                        htmlFor="music-album-title-input"
-                        className="block text-xs font-medium text-slate-300 mb-1.5"
-                      >
-                        Album Title
-                      </label>
+                  {/* Album Cover Art & Identity */}
+                  <div className="flex flex-col sm:flex-row gap-4 items-start">
+                    <div className="shrink-0 flex flex-col items-start gap-2">
                       <input
-                        id="music-album-title-input"
-                        type="text"
-                        maxLength={140}
-                        value={albumTitle}
-                        onChange={(e) => setAlbumTitle(e.target.value)}
-                        placeholder="Don't Push Me Around"
-                        className="w-full h-10 px-3 rounded-lg bg-[#090D16] border border-white/[0.1] text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
+                        ref={coverInputRef}
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/gif"
+                        className="hidden"
+                        onChange={(e) => {
+                          void handleSelectCoverFile(e.target.files?.[0]);
+                        }}
                       />
+                      <button
+                        type="button"
+                        disabled={coverBusy}
+                        onClick={() => coverInputRef.current?.click()}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          setIsDraggingCover(true);
+                        }}
+                        onDragLeave={() => setIsDraggingCover(false)}
+                        onDrop={handleCoverDrop}
+                        title="Click or drop a photo to link an album cover"
+                        className={`group relative w-24 h-24 rounded-xl overflow-hidden border transition-all flex items-center justify-center bg-[#090D16] ${
+                          isDraggingCover
+                            ? 'border-blue-400 ring-2 ring-blue-500/30'
+                            : 'border-white/[0.12] hover:border-blue-400/60'
+                        }`}
+                      >
+                        {pendingCoverDataUrl || albumCoverUrl ? (
+                          <>
+                            <img
+                              src={pendingCoverDataUrl || albumCoverUrl}
+                              alt={`${albumTitle.trim() || 'Album'} cover`}
+                              className="w-full h-full object-cover"
+                            />
+                            <div className="absolute inset-0 bg-black/55 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-1 text-[11px] font-medium text-white">
+                              <Upload size={14} />
+                              <span>{coverBusy ? 'Uploading...' : 'Replace'}</span>
+                            </div>
+                          </>
+                        ) : (
+                          <div className="flex flex-col items-center justify-center gap-1.5 text-slate-500 group-hover:text-blue-300 px-2 text-center">
+                            <ImagePlus size={20} />
+                            <span className="text-[10px] font-medium leading-tight">
+                              {coverBusy ? 'Uploading...' : 'Add Cover'}
+                            </span>
+                          </div>
+                        )}
+                      </button>
+
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={coverBusy}
+                          onClick={() => coverInputRef.current?.click()}
+                          className="px-2 py-1 rounded-md bg-[#141C2B] hover:bg-[#1C273C] border border-white/[0.08] text-[11px] font-medium text-slate-200 transition-colors"
+                        >
+                          {pendingCoverDataUrl || albumCoverUrl ? 'Change' : 'Upload Photo'}
+                        </button>
+                        {(pendingCoverDataUrl || albumCoverUrl) && (
+                          <button
+                            type="button"
+                            disabled={coverBusy}
+                            onClick={() => void handleRemoveCoverPhoto()}
+                            title="Remove album cover photo"
+                            aria-label="Remove album cover photo"
+                            className="p-1 rounded-md bg-[#141C2B] hover:bg-rose-500/20 border border-white/[0.08] text-slate-400 hover:text-rose-300 transition-colors"
+                          >
+                            <X size={12} />
+                          </button>
+                        )}
+                      </div>
                     </div>
 
-                    <div>
-                      <label
-                        htmlFor="music-album-artist-input"
-                        className="block text-xs font-medium text-slate-300 mb-1.5"
-                      >
-                        Artist
-                      </label>
-                      <input
-                        id="music-album-artist-input"
-                        type="text"
-                        list="tempo-music-artist-suggestions"
-                        maxLength={140}
-                        value={albumArtist}
-                        onChange={(e) => setAlbumArtist(e.target.value)}
-                        placeholder="The Zeros"
-                        className="w-full h-10 px-3 rounded-lg bg-[#090D16] border border-white/[0.1] text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
-                      />
-                      <datalist id="tempo-music-artist-suggestions">
-                        {allArtistNames.map((name) => (
-                          <option key={name} value={name} />
-                        ))}
-                      </datalist>
+                    <div className="flex-1 w-full grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label
+                          htmlFor="music-album-title-input"
+                          className="block text-xs font-medium text-slate-300 mb-1.5"
+                        >
+                          Album Title
+                        </label>
+                        <input
+                          id="music-album-title-input"
+                          type="text"
+                          maxLength={140}
+                          value={albumTitle}
+                          onChange={(e) => setAlbumTitle(e.target.value)}
+                          placeholder="Don't Push Me Around"
+                          className="w-full h-10 px-3 rounded-lg bg-[#090D16] border border-white/[0.1] text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="music-album-artist-input"
+                          className="block text-xs font-medium text-slate-300 mb-1.5"
+                        >
+                          Artist
+                        </label>
+                        <input
+                          id="music-album-artist-input"
+                          type="text"
+                          list="tempo-music-artist-suggestions"
+                          maxLength={140}
+                          value={albumArtist}
+                          onChange={(e) => setAlbumArtist(e.target.value)}
+                          placeholder="The Zeros"
+                          className="w-full h-10 px-3 rounded-lg bg-[#090D16] border border-white/[0.1] text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
+                        />
+                        <datalist id="tempo-music-artist-suggestions">
+                          {allArtistNames.map((name) => (
+                            <option key={name} value={name} />
+                          ))}
+                        </datalist>
+                      </div>
+                      <p className="sm:col-span-2 text-[11px] text-slate-500">
+                        {pendingCoverDataUrl
+                          ? 'Cover photo queued — click Save Album & Cross-Link to attach it.'
+                          : albumCoverUrl
+                            ? 'Cover photo linked and displayed alongside this album.'
+                            : 'Upload or drop a PNG, JPG, WEBP, or GIF (max 6 MB) to display next to this album.'}
+                      </p>
                     </div>
                   </div>
 
-                  {/* Date & 0-10 Rating Row */}
+                  {/* Release Date & 0-10 Rating Row */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label
                         htmlFor="music-album-date-input"
                         className="block text-xs font-medium text-slate-300 mb-1.5"
                       >
-                        Date (DD/MM/YYYY)
+                        Release Date (DD/MM/YYYY or YYYY)
                       </label>
                       <div className="flex flex-wrap items-center gap-2">
                         <input
@@ -1400,12 +1748,12 @@ export function MusicView({
                           maxLength={10}
                           value={albumDate}
                           onChange={(e) => setAlbumDate(e.target.value)}
-                          placeholder="18/08/2026"
-                          className="w-28 h-9 px-3 rounded-lg bg-[#090D16] border border-white/[0.1] font-mono-tabular text-xs text-slate-100 focus:outline-none focus:border-blue-500"
+                          placeholder="24/09/1991"
+                          className="w-28 h-9 px-3 rounded-lg bg-[#090D16] border border-white/[0.1] font-mono-tabular text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
                         />
                         <input
                           type="date"
-                          aria-label="Pick album date"
+                          aria-label="Pick album release date"
                           value={ddMmYyyyToIso(albumDate)}
                           onChange={(e) => {
                             const formatted = isoToDdMmYyyy(e.target.value);
@@ -1413,13 +1761,15 @@ export function MusicView({
                           }}
                           className="h-9 px-2 rounded-lg bg-[#090D16] border border-white/[0.1] font-mono-tabular text-xs text-slate-200 [color-scheme:dark]"
                         />
-                        <button
-                          type="button"
-                          onClick={() => setAlbumDate(getTodayDdMmYyyy())}
-                          className="h-9 px-2.5 rounded-lg bg-[#141C2B] hover:bg-[#1C273C] border border-white/[0.08] text-xs text-slate-200"
-                        >
-                          Today
-                        </button>
+                        {albumDate.trim() !== '' && (
+                          <button
+                            type="button"
+                            onClick={() => setAlbumDate('')}
+                            className="h-9 px-2.5 rounded-lg bg-[#141C2B] hover:bg-[#1C273C] border border-white/[0.08] text-xs text-slate-300"
+                          >
+                            Clear
+                          </button>
+                        )}
                       </div>
                     </div>
 
@@ -1658,14 +2008,14 @@ export function MusicView({
                         <span>Auto-Linked Obsidian Updates</span>
                       </div>
                       <ul className="space-y-1.5 text-xs text-slate-400 font-mono-tabular">
-                        <li>1. Álbuns/{albumTitle.trim() || '<Album>'}.md</li>
-                        <li>2. Álbuns.md → - [[{albumTitle.trim() || '<Album>'}]]</li>
+                        <li>1. Albums/{albumTitle.trim() || '<Album>'}.md</li>
+                        <li>2. Albums.md → - [[{albumTitle.trim() || '<Album>'}]]</li>
                         <li>
-                          3. Artistas/{albumArtist.trim() || '<Artist>'}.md → - [[
+                          3. Artists/{albumArtist.trim() || '<Artist>'}.md → - [[
                           {albumTitle.trim() || '<Album>'}]]
                         </li>
                         <li>
-                          4. Artistas.md (### Ouvi) → - [[
+                          4. Artists.md (### Listened) → - [[
                           {albumArtist.trim() || '<Artist>'}]]
                         </li>
                       </ul>
@@ -1715,30 +2065,30 @@ export function MusicView({
 
                     <div>
                       <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                        Section in Artistas.md
+                        Section in Artists.md
                       </label>
                       <div className="flex items-center p-1 rounded-lg bg-[#090D16] border border-white/[0.1] h-10">
                         <button
                           type="button"
-                          onClick={() => setArtistStatus('ouvi')}
+                          onClick={() => setArtistStatus('listened')}
                           className={`flex-1 h-full rounded-md text-xs font-medium transition-colors ${
-                            artistStatus === 'ouvi'
+                            artistStatus === 'listened'
                               ? 'bg-blue-600 text-white'
                               : 'text-slate-400 hover:text-slate-100'
                           }`}
                         >
-                          ### Ouvi
+                          ### Listened
                         </button>
                         <button
                           type="button"
-                          onClick={() => setArtistStatus('para-ouvir')}
+                          onClick={() => setArtistStatus('to-listen')}
                           className={`flex-1 h-full rounded-md text-xs font-medium transition-colors ${
-                            artistStatus === 'para-ouvir'
+                            artistStatus === 'to-listen'
                               ? 'bg-blue-600 text-white'
                               : 'text-slate-400 hover:text-slate-100'
                           }`}
                         >
-                          ### Para Ouvir
+                          ### To Listen
                         </button>
                       </div>
                     </div>
@@ -1747,7 +2097,7 @@ export function MusicView({
                   <div className="p-4 rounded-xl bg-[#090D16] border border-white/[0.08] space-y-3">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-medium text-slate-200">
-                        Albums in Artistas/{artistName.trim() || '<Artist>'}.md
+                        Albums in Artists/{artistName.trim() || '<Artist>'}.md
                       </span>
                       <span className="font-mono-tabular text-xs text-slate-500">
                         {artistAlbums.length} linked

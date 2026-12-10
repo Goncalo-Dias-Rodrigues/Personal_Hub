@@ -173,6 +173,10 @@
   background-color: color-mix(in srgb, var(--theme-accent) 22%, transparent);
 }
 
+[data-theme]:not([data-theme="midnight-blue"]) .bg-blue-600\/30 {
+  background-color: color-mix(in srgb, var(--theme-accent) 30%, transparent);
+}
+
 /* Electron frameless titlebar drag regions */
 .electron-drag {
   -webkit-app-region: drag;

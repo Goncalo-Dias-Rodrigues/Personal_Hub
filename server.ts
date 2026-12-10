@@ -7,12 +7,16 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type {
+  AppSettings,
+  AppThemeId,
   CalendarCategory,
   CalendarEvent,
   CalendarStore,
   CategoryColorKey,
   EnergyImpact,
+  ExperimentsVisualMode,
   KanbanColumn,
+  MusicLibraryState,
   PactCheckIn,
   PactCheckInStatus,
   RecurrenceFrequency,
@@ -27,6 +31,7 @@ import {
   DEFAULT_MUSIC_VAULT_PATH,
   initializeMusicVaultStructure,
   readMusicLibrary,
+  sanitizeObsidianName,
   sanitizeVaultPath,
   saveAlbumToVault,
   saveArtistToVault,
@@ -39,6 +44,15 @@ import {
   validateResistancePayload,
   validateScriptPayload,
 } from './experimentsStore.ts';
+import {
+  buildPortableFullBundle,
+  createFullBackupSnapshot,
+  listBackupSnapshots,
+  readAndRestoreSnapshotAssets,
+  resolveBackupRoot,
+  restorePortableAssetsFromBundle,
+  sanitizeBackupPath,
+} from './backupService.ts';
 
 dotenv.config();
 
@@ -69,6 +83,22 @@ const VALID_SPRINT_STATUSES: ReadonlySet<SprintStatus> = new Set([
   'planned',
   'active',
   'completed',
+]);
+
+const VALID_THEME_IDS: ReadonlySet<AppThemeId> = new Set([
+  'midnight-blue',
+  'lavender-dusk',
+  'sage-forest',
+  'rose-plum',
+  'peach-sand',
+  'mist-teal',
+]);
+
+const VALID_EXPERIMENTS_VISUAL_MODES: ReadonlySet<ExperimentsVisualMode> = new Set([
+  'city',
+  'graph',
+  'both',
+  'none',
 ]);
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -121,6 +151,85 @@ function assertInsideDir(baseDir: string, targetPath: string): string {
     throw new Error('Storage path escapes configured data directory');
   }
   return resolvedTarget;
+}
+
+const COVER_FILENAME_RE = /^cover-[a-f0-9-]+\.(png|jpg|webp|gif)$/i;
+const MAX_COVER_IMAGE_BYTES = 6 * 1024 * 1024;
+
+function sanitizeAlbumCoversMap(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return {};
+  }
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const cleanKey = sanitizeObsidianName(k, 140).toLowerCase();
+    if (!cleanKey || typeof v !== 'string') continue;
+    const cleanFile = v.trim();
+    if (COVER_FILENAME_RE.test(cleanFile)) {
+      out[cleanKey] = cleanFile;
+    }
+  }
+  return out;
+}
+
+function detectImageExtensionFromBuffer(
+  buf: Buffer
+): { ext: 'png' | 'jpg' | 'webp' | 'gif'; mime: string } | null {
+  if (
+    buf.length >= 8 &&
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a
+  ) {
+    return { ext: 'png', mime: 'image/png' };
+  }
+  if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return { ext: 'jpg', mime: 'image/jpeg' };
+  }
+  if (
+    buf.length >= 12 &&
+    buf.toString('ascii', 0, 4) === 'RIFF' &&
+    buf.toString('ascii', 8, 12) === 'WEBP'
+  ) {
+    return { ext: 'webp', mime: 'image/webp' };
+  }
+  if (
+    buf.length >= 6 &&
+    (buf.toString('ascii', 0, 6) === 'GIF87a' || buf.toString('ascii', 0, 6) === 'GIF89a')
+  ) {
+    return { ext: 'gif', mime: 'image/gif' };
+  }
+  return null;
+}
+
+function coverMimeFromFilename(fileName: string): string {
+  const lower = fileName.toLowerCase();
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.jpg')) return 'image/jpeg';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  if (lower.endsWith('.gif')) return 'image/gif';
+  return 'application/octet-stream';
+}
+
+function attachAlbumCovers(
+  library: MusicLibraryState,
+  covers?: Record<string, string>
+): MusicLibraryState {
+  if (!covers) return library;
+  return {
+    ...library,
+    albums: library.albums.map((album) => {
+      const fileName = covers[album.title.toLowerCase()];
+      return fileName && COVER_FILENAME_RE.test(fileName)
+        ? { ...album, coverUrl: `/api/music/covers/${encodeURIComponent(fileName)}` }
+        : album;
+    }),
+  };
 }
 
 function sanitizeRecurrence(raw: unknown): RecurrenceRule {
@@ -493,6 +602,10 @@ class LocalCalendarStore {
     return this.filePath;
   }
 
+  getDataDir(): string {
+    return this.dataDir;
+  }
+
   async ensureInitialized(): Promise<CalendarStore> {
     await fs.mkdir(this.dataDir, { recursive: true });
     try {
@@ -533,6 +646,7 @@ class LocalCalendarStore {
           typeof parsed.musicVaultPath === 'string' && parsed.musicVaultPath.trim()
             ? parsed.musicVaultPath.trim()
             : DEFAULT_MUSIC_VAULT_PATH,
+        musicAlbumCovers: sanitizeAlbumCoversMap(parsed.musicAlbumCovers),
         pacts,
         fieldNotes,
         cognitiveScripts,
@@ -569,6 +683,7 @@ class LocalCalendarStore {
         kanbanColumns: DEFAULT_KANBAN_COLUMNS.map((c) => ({ ...c })),
         sprints: [],
         musicVaultPath: DEFAULT_MUSIC_VAULT_PATH,
+        musicAlbumCovers: {},
         pacts: [],
         fieldNotes: [],
         cognitiveScripts: [],
@@ -612,6 +727,133 @@ class LocalCalendarStore {
   }
 }
 
+function createDefaultSettings(): AppSettings {
+  return {
+    themeId: 'midnight-blue',
+    sidebarDefaultOpen: false,
+    use24h: false,
+    showEarlyHours: false,
+    experimentsVisualMode: 'both',
+    autoBackupOnClose: true,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function sanitizeSettings(raw: unknown, fallback?: AppSettings): AppSettings {
+  const base = fallback ?? createDefaultSettings();
+  if (!raw || typeof raw !== 'object') {
+    return base;
+  }
+  const obj = raw as Record<string, unknown>;
+  const themeId =
+    typeof obj.themeId === 'string' && VALID_THEME_IDS.has(obj.themeId as AppThemeId)
+      ? (obj.themeId as AppThemeId)
+      : base.themeId;
+  const sidebarDefaultOpen =
+    typeof obj.sidebarDefaultOpen === 'boolean'
+      ? obj.sidebarDefaultOpen
+      : base.sidebarDefaultOpen;
+  const use24h = typeof obj.use24h === 'boolean' ? obj.use24h : base.use24h;
+  const showEarlyHours =
+    typeof obj.showEarlyHours === 'boolean'
+      ? obj.showEarlyHours
+      : base.showEarlyHours;
+  const experimentsVisualMode =
+    typeof obj.experimentsVisualMode === 'string' &&
+    VALID_EXPERIMENTS_VISUAL_MODES.has(
+      obj.experimentsVisualMode as ExperimentsVisualMode
+    )
+      ? (obj.experimentsVisualMode as ExperimentsVisualMode)
+      : base.experimentsVisualMode;
+  const autoBackupOnClose =
+    typeof obj.autoBackupOnClose === 'boolean'
+      ? obj.autoBackupOnClose
+      : base.autoBackupOnClose;
+
+  let backupFolderPath = base.backupFolderPath;
+  if (obj.backupFolderPath === null || obj.backupFolderPath === '') {
+    backupFolderPath = undefined;
+  } else if (typeof obj.backupFolderPath === 'string') {
+    const cleanBackup = sanitizeBackupPath(obj.backupFolderPath);
+    backupFolderPath = cleanBackup || undefined;
+  }
+
+  return {
+    themeId,
+    sidebarDefaultOpen,
+    use24h,
+    showEarlyHours,
+    experimentsVisualMode,
+    autoBackupOnClose,
+    ...(backupFolderPath ? { backupFolderPath } : {}),
+    updatedAt:
+      typeof obj.updatedAt === 'string' && obj.updatedAt
+        ? obj.updatedAt
+        : new Date().toISOString(),
+  };
+}
+
+class LocalSettingsStore {
+  private readonly dataDir: string;
+  private readonly filePath: string;
+  private readonly tmpPath: string;
+  private writeQueue: Promise<void> = Promise.resolve();
+
+  constructor(customDataDir?: string) {
+    const baseDir = customDataDir
+      ? path.resolve(customDataDir)
+      : process.env.DATA_DIR
+        ? path.resolve(process.env.DATA_DIR)
+        : path.resolve(process.cwd(), 'data');
+
+    this.dataDir = baseDir;
+    this.filePath = assertInsideDir(this.dataDir, path.join(this.dataDir, 'settings.json'));
+    this.tmpPath = assertInsideDir(this.dataDir, path.join(this.dataDir, 'settings.json.tmp'));
+  }
+
+  getSettingsFilePath(): string {
+    return this.filePath;
+  }
+
+  async ensureInitialized(): Promise<AppSettings> {
+    await fs.mkdir(this.dataDir, { recursive: true });
+    try {
+      const raw = await fs.readFile(this.filePath, 'utf-8');
+      const parsed = JSON.parse(raw) as unknown;
+      return sanitizeSettings(parsed);
+    } catch {
+      const initial = createDefaultSettings();
+      await this.persist(initial);
+      return initial;
+    }
+  }
+
+  async read(): Promise<AppSettings> {
+    return this.ensureInitialized();
+  }
+
+  async update(patch: unknown): Promise<AppSettings> {
+    let outcome!: AppSettings;
+    const next = this.writeQueue.then(async () => {
+      const current = await this.ensureInitialized();
+      const updated = sanitizeSettings(patch, current);
+      updated.updatedAt = new Date().toISOString();
+      await this.persist(updated);
+      outcome = updated;
+    });
+    this.writeQueue = next.catch(() => {});
+    await next;
+    return outcome;
+  }
+
+  private async persist(settings: AppSettings): Promise<void> {
+    await fs.mkdir(this.dataDir, { recursive: true });
+    const serialized = JSON.stringify(settings, null, 2);
+    await fs.writeFile(this.tmpPath, serialized, 'utf-8');
+    await fs.rename(this.tmpPath, this.filePath);
+  }
+}
+
 export interface ServerOptions {
   port?: number;
   host?: string;
@@ -625,24 +867,76 @@ export async function startServer(options: ServerOptions = {}): Promise<{
   server: http.Server;
   port: number;
   dataFilePath: string;
+  runCloseBackup: () => Promise<void>;
 }> {
   const app = express();
   const store = new LocalCalendarStore(options.dataDir);
-  await store.ensureInitialized();
+  const settingsStore = new LocalSettingsStore(options.dataDir);
+  await Promise.all([store.ensureInitialized(), settingsStore.ensureInitialized()]);
+  const coversDir = assertInsideDir(
+    store.getDataDir(),
+    path.join(store.getDataDir(), 'music-covers')
+  );
 
-  app.use(express.json({ limit: '2mb' }));
+  const jsonStandard = express.json({ limit: '2mb' });
+  const jsonCoverUpload = express.json({ limit: '10mb' });
+  const jsonBundleImport = express.json({ limit: '50mb' });
+  app.use((req, res, next) => {
+    if (req.path === '/api/music/albums/cover' && req.method === 'POST') {
+      jsonCoverUpload(req, res, next);
+    } else if (req.path === '/api/import' && req.method === 'POST') {
+      jsonBundleImport(req, res, next);
+    } else {
+      jsonStandard(req, res, next);
+    }
+  });
 
   app.get('/api/health', (_req: Request, res: Response) => {
-    res.json({ ok: true, dataFilePath: store.getDataFilePath() });
+    res.json({
+      ok: true,
+      dataFilePath: store.getDataFilePath(),
+      settingsFilePath: settingsStore.getSettingsFilePath(),
+    });
+  });
+
+  app.get('/api/settings', async (_req: Request, res: Response) => {
+    try {
+      const settings = await settingsStore.read();
+      res.json({
+        settings,
+        settingsFilePath: settingsStore.getSettingsFilePath(),
+      });
+    } catch {
+      res.status(500).json({ error: 'Failed to read settings file' });
+    }
+  });
+
+  app.put('/api/settings', async (req: Request, res: Response) => {
+    try {
+      const settings = await settingsStore.update(req.body);
+      res.json({
+        settings,
+        settingsFilePath: settingsStore.getSettingsFilePath(),
+      });
+    } catch {
+      res.status(400).json({ error: 'Failed to update settings file' });
+    }
   });
 
   app.get('/api/calendar', async (_req: Request, res: Response) => {
     try {
-      const data = await store.read();
+      const [data, settings] = await Promise.all([store.read(), settingsStore.read()]);
+      const { activeBackupDir } = resolveBackupRoot(
+        store.getDataDir(),
+        settings.backupFolderPath
+      );
       res.json({
         ...data,
+        settings,
         storage: {
           dataFilePath: store.getDataFilePath(),
+          settingsFilePath: settingsStore.getSettingsFilePath(),
+          backupDirPath: activeBackupDir,
           isDesktopApp: process.env.TEMPO_DESKTOP === '1',
           platform: process.platform,
         },
@@ -1382,7 +1676,7 @@ export async function startServer(options: ServerOptions = {}): Promise<{
       const current = await store.read();
       const vaultPath = current.musicVaultPath || DEFAULT_MUSIC_VAULT_PATH;
       const library = await readMusicLibrary(vaultPath);
-      res.json(library);
+      res.json(attachAlbumCovers(library, current.musicAlbumCovers));
     } catch (err) {
       res.status(500).json({
         error: err instanceof Error ? err.message : 'Failed to read Music vault',
@@ -1397,12 +1691,12 @@ export async function startServer(options: ServerOptions = {}): Promise<{
         res.status(400).json({ error: 'Valid Music folder path is required' });
         return;
       }
-      await store.mutate((current) => ({
+      const covers = await store.mutate((current) => ({
         store: { ...current, musicVaultPath: cleanPath },
-        result: cleanPath,
+        result: current.musicAlbumCovers,
       }));
       const library = await readMusicLibrary(cleanPath);
-      res.json(library);
+      res.json(attachAlbumCovers(library, covers));
     } catch (err) {
       res.status(400).json({
         error: err instanceof Error ? err.message : 'Failed to update Music folder path',
@@ -1422,7 +1716,7 @@ export async function startServer(options: ServerOptions = {}): Promise<{
         }));
       }
       const library = await initializeMusicVaultStructure(targetPath);
-      res.json(library);
+      res.json(attachAlbumCovers(library, current.musicAlbumCovers));
     } catch (err) {
       res.status(400).json({
         error: err instanceof Error ? err.message : 'Failed to initialize Music folder',
@@ -1434,6 +1728,12 @@ export async function startServer(options: ServerOptions = {}): Promise<{
     try {
       const current = await store.read();
       const vaultPath = current.musicVaultPath || DEFAULT_MUSIC_VAULT_PATH;
+      const newTitle = sanitizeObsidianName(String(req.body?.title ?? ''), 140);
+      const origTitle =
+        typeof req.body?.originalTitle === 'string'
+          ? sanitizeObsidianName(req.body.originalTitle, 140)
+          : '';
+
       const library = await saveAlbumToVault({
         vaultPath,
         title: String(req.body?.title ?? ''),
@@ -1444,10 +1744,174 @@ export async function startServer(options: ServerOptions = {}): Promise<{
         rating: req.body?.rating,
         likedSongs: Array.isArray(req.body?.likedSongs) ? req.body.likedSongs : [],
       });
-      res.status(201).json(library);
+
+      let covers = current.musicAlbumCovers;
+      if (
+        origTitle &&
+        newTitle &&
+        origTitle.toLowerCase() !== newTitle.toLowerCase() &&
+        covers?.[origTitle.toLowerCase()]
+      ) {
+        covers = await store.mutate((st) => {
+          const nextCovers = { ...(st.musicAlbumCovers ?? {}) };
+          const existingCover = nextCovers[origTitle.toLowerCase()];
+          if (existingCover) {
+            delete nextCovers[origTitle.toLowerCase()];
+            nextCovers[newTitle.toLowerCase()] = existingCover;
+          }
+          return {
+            store: { ...st, musicAlbumCovers: nextCovers },
+            result: nextCovers,
+          };
+        });
+      }
+
+      res.status(201).json(attachAlbumCovers(library, covers));
     } catch (err) {
       res.status(400).json({
         error: err instanceof Error ? err.message : 'Unable to save album markdown',
+      });
+    }
+  });
+
+  app.get('/api/music/covers/:fileName', async (req: Request, res: Response) => {
+    try {
+      const rawName = String(req.params.fileName ?? '').trim();
+      if (!COVER_FILENAME_RE.test(rawName)) {
+        res.status(404).end();
+        return;
+      }
+      const filePath = assertInsideDir(coversDir, path.join(coversDir, rawName));
+      const data = await fs.readFile(filePath);
+      res.setHeader('Content-Type', coverMimeFromFilename(rawName));
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      res.send(data);
+    } catch {
+      res.status(404).end();
+    }
+  });
+
+  app.post('/api/music/albums/cover', async (req: Request, res: Response) => {
+    try {
+      const albumTitle = sanitizeObsidianName(req.body?.albumTitle, 140);
+      if (!albumTitle) {
+        res.status(400).json({ error: 'Album title is required to link a cover photo' });
+        return;
+      }
+      const dataUrl = typeof req.body?.dataUrl === 'string' ? req.body.dataUrl.trim() : '';
+      const match = /^data:(image\/(?:png|jpeg|jpg|webp|gif));base64,([A-Za-z0-9+/=\s]+)$/i.exec(
+        dataUrl
+      );
+      if (!match) {
+        res.status(400).json({
+          error: 'Invalid image payload. Supported formats: PNG, JPG, WEBP, GIF.',
+        });
+        return;
+      }
+
+      const buf = Buffer.from(match[2].replace(/\s+/g, ''), 'base64');
+      if (buf.length === 0 || buf.length > MAX_COVER_IMAGE_BYTES) {
+        res.status(400).json({ error: 'Album cover image must be under 6 MB.' });
+        return;
+      }
+
+      const detected = detectImageExtensionFromBuffer(buf);
+      if (!detected) {
+        res.status(400).json({
+          error: 'Image file could not be verified as PNG, JPG, WEBP, or GIF.',
+        });
+        return;
+      }
+
+      await fs.mkdir(coversDir, { recursive: true });
+      const newFileName = `cover-${crypto.randomUUID()}.${detected.ext}`;
+      const newPath = assertInsideDir(coversDir, path.join(coversDir, newFileName));
+      const tmpPath = assertInsideDir(coversDir, path.join(coversDir, `.tmp-${newFileName}`));
+      await fs.writeFile(tmpPath, buf);
+      await fs.rename(tmpPath, newPath);
+
+      const key = albumTitle.toLowerCase();
+      const { covers, oldFileToRemove } = await store.mutate((current) => {
+        const nextCovers = { ...(current.musicAlbumCovers ?? {}) };
+        const prevFile = nextCovers[key];
+        nextCovers[key] = newFileName;
+        const stillReferenced =
+          prevFile &&
+          prevFile !== newFileName &&
+          Object.values(nextCovers).includes(prevFile);
+        return {
+          store: { ...current, musicAlbumCovers: nextCovers },
+          result: {
+            covers: nextCovers,
+            oldFileToRemove: prevFile && !stillReferenced ? prevFile : undefined,
+          },
+        };
+      });
+
+      if (oldFileToRemove && COVER_FILENAME_RE.test(oldFileToRemove)) {
+        try {
+          await fs.unlink(assertInsideDir(coversDir, path.join(coversDir, oldFileToRemove)));
+        } catch {
+          // ignore cleanup failures
+        }
+      }
+
+      const current = await store.read();
+      const vaultPath = current.musicVaultPath || DEFAULT_MUSIC_VAULT_PATH;
+      const library = await readMusicLibrary(vaultPath);
+      res.status(201).json(attachAlbumCovers(library, covers));
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Unable to upload album cover photo',
+      });
+    }
+  });
+
+  app.delete('/api/music/albums/cover', async (req: Request, res: Response) => {
+    try {
+      const rawTitle =
+        typeof req.body?.albumTitle === 'string'
+          ? req.body.albumTitle
+          : typeof req.query?.albumTitle === 'string'
+            ? req.query.albumTitle
+            : '';
+      const albumTitle = sanitizeObsidianName(rawTitle, 140);
+      if (!albumTitle) {
+        res.status(400).json({ error: 'Album title is required' });
+        return;
+      }
+      const key = albumTitle.toLowerCase();
+      const { covers, oldFileToRemove } = await store.mutate((current) => {
+        const nextCovers = { ...(current.musicAlbumCovers ?? {}) };
+        const prevFile = nextCovers[key];
+        delete nextCovers[key];
+        const stillReferenced =
+          prevFile && Object.values(nextCovers).includes(prevFile);
+        return {
+          store: { ...current, musicAlbumCovers: nextCovers },
+          result: {
+            covers: nextCovers,
+            oldFileToRemove: prevFile && !stillReferenced ? prevFile : undefined,
+          },
+        };
+      });
+
+      if (oldFileToRemove && COVER_FILENAME_RE.test(oldFileToRemove)) {
+        try {
+          await fs.unlink(assertInsideDir(coversDir, path.join(coversDir, oldFileToRemove)));
+        } catch {
+          // ignore
+        }
+      }
+
+      const current = await store.read();
+      const vaultPath = current.musicVaultPath || DEFAULT_MUSIC_VAULT_PATH;
+      const library = await readMusicLibrary(vaultPath);
+      res.json(attachAlbumCovers(library, covers));
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Unable to remove album cover photo',
       });
     }
   });
@@ -1456,7 +1920,11 @@ export async function startServer(options: ServerOptions = {}): Promise<{
     try {
       const current = await store.read();
       const vaultPath = current.musicVaultPath || DEFAULT_MUSIC_VAULT_PATH;
-      const status = req.body?.status === 'para-ouvir' ? 'para-ouvir' : 'ouvi';
+      const rawStatus = req.body?.status;
+      const status =
+        rawStatus === 'to-listen' || rawStatus === 'para-ouvir'
+          ? 'to-listen'
+          : 'listened';
       const library = await saveArtistToVault({
         vaultPath,
         name: String(req.body?.name ?? ''),
@@ -1464,7 +1932,7 @@ export async function startServer(options: ServerOptions = {}): Promise<{
         albums: Array.isArray(req.body?.albums) ? req.body.albums : [],
         createFile: req.body?.createFile !== false,
       });
-      res.status(201).json(library);
+      res.status(201).json(attachAlbumCovers(library, current.musicAlbumCovers));
     } catch (err) {
       res.status(400).json({
         error: err instanceof Error ? err.message : 'Unable to save artist markdown',
@@ -1814,223 +2282,396 @@ export async function startServer(options: ServerOptions = {}): Promise<{
     }
   });
 
-  // --- BACKUP IMPORT API ---
+  // --- BACKUP & RESTORE API ---
+
+  async function runFullBackupWithTrigger(trigger: 'manual' | 'on-close') {
+    const [calendarData, settingsData] = await Promise.all([
+      store.read(),
+      settingsStore.read(),
+    ]);
+    return createFullBackupSnapshot({
+      dataDir: store.getDataDir(),
+      calendarData,
+      settingsData,
+      trigger,
+    });
+  }
+
+  async function applyCalendarAndAssetImport(
+    rawPayload: Record<string, unknown>,
+    mode: 'merge' | 'replace',
+    options?: { skipAssetRestore?: boolean; settingsPatch?: unknown }
+  ) {
+    const rawCategories = Array.isArray(rawPayload.categories) ? rawPayload.categories : [];
+    const rawEvents = Array.isArray(rawPayload.events) ? rawPayload.events : [];
+    const rawColumns = Array.isArray(rawPayload.kanbanColumns)
+      ? rawPayload.kanbanColumns
+      : [];
+    const rawSprints = Array.isArray(rawPayload.sprints) ? rawPayload.sprints : [];
+    const rawTasks = Array.isArray(rawPayload.tasks) ? rawPayload.tasks : [];
+
+    const incomingVaultPath =
+      typeof rawPayload.musicVaultPath === 'string' && rawPayload.musicVaultPath.trim()
+        ? sanitizeVaultPath(rawPayload.musicVaultPath)
+        : '';
+
+    const result = await store.mutate(async (current) => {
+      const sanitizedCats: CalendarCategory[] = [];
+      for (const c of rawCategories) {
+        if (!c || typeof c !== 'object') continue;
+        const record = c as Record<string, unknown>;
+        const id = sanitizeText(record.id, 80) || `cat-${crypto.randomUUID()}`;
+        const name = sanitizeText(record.name, 48);
+        if (!name) continue;
+        const colorKey = VALID_COLOR_KEYS.has(record.colorKey as CategoryColorKey)
+          ? (record.colorKey as CategoryColorKey)
+          : 'cobalt';
+        sanitizedCats.push({
+          id,
+          name,
+          colorKey,
+          visible: typeof record.visible === 'boolean' ? record.visible : true,
+        });
+      }
+
+      const mergedCategories =
+        mode === 'replace'
+          ? sanitizedCats.length > 0
+            ? sanitizedCats
+            : current.categories
+          : [
+              ...current.categories,
+              ...sanitizedCats.filter(
+                (nc) => !current.categories.some((ec) => ec.id === nc.id)
+              ),
+            ];
+
+      const sanitizedCols: KanbanColumn[] = [];
+      for (const col of rawColumns) {
+        if (!col || typeof col !== 'object') continue;
+        const record = col as Record<string, unknown>;
+        const id = sanitizeText(record.id, 80) || `col-${crypto.randomUUID()}`;
+        const name = sanitizeText(record.name, 48);
+        if (!name) continue;
+        const colorKey = VALID_COLOR_KEYS.has(record.colorKey as CategoryColorKey)
+          ? (record.colorKey as CategoryColorKey)
+          : 'cobalt';
+        sanitizedCols.push({
+          id,
+          name,
+          colorKey,
+          order:
+            typeof record.order === 'number' && Number.isFinite(record.order)
+              ? record.order
+              : sanitizedCols.length,
+          isDoneColumn: Boolean(record.isDoneColumn),
+        });
+      }
+
+      const mergedColumns =
+        mode === 'replace'
+          ? sanitizedCols.length > 0
+            ? sanitizedCols
+            : current.kanbanColumns
+          : [
+              ...current.kanbanColumns,
+              ...sanitizedCols.filter(
+                (nc) => !current.kanbanColumns.some((ec) => ec.id === nc.id)
+              ),
+            ];
+
+      const validSprints: Sprint[] = [];
+      for (const sp of rawSprints) {
+        if (!sp || typeof sp !== 'object') continue;
+        const r = sp as Record<string, unknown>;
+        const name = sanitizeText(r.name, 80);
+        if (!name || !isValidDateString(r.startDate) || !isValidDateString(r.endDate)) {
+          continue;
+        }
+        validSprints.push({
+          id: sanitizeText(r.id, 80) || `spr-${crypto.randomUUID()}`,
+          name,
+          goal: sanitizeText(r.goal, 400),
+          startDate: r.startDate,
+          endDate: r.endDate,
+          status: VALID_SPRINT_STATUSES.has(r.status as SprintStatus)
+            ? (r.status as SprintStatus)
+            : 'planned',
+          createdAt:
+            typeof r.createdAt === 'string' ? r.createdAt : new Date().toISOString(),
+        });
+      }
+
+      const mergedSprints =
+        mode === 'replace'
+          ? validSprints
+          : [
+              ...current.sprints,
+              ...validSprints.filter(
+                (ns) => !current.sprints.some((es) => es.id === ns.id)
+              ),
+            ];
+
+      const validTasks: TaskItem[] = [];
+      for (const t of rawTasks) {
+        const validated = validateTaskPayload(
+          t,
+          mergedCategories,
+          mergedColumns,
+          mergedSprints
+        );
+        if (!('error' in validated)) {
+          const rawId =
+            t && typeof t === 'object' && typeof (t as Record<string, unknown>).id === 'string'
+              ? sanitizeText((t as Record<string, unknown>).id, 80)
+              : '';
+          validTasks.push({
+            ...validated,
+            id: rawId || validated.id,
+          });
+        }
+      }
+
+      const mergedTasks =
+        mode === 'replace'
+          ? validTasks
+          : [
+              ...current.tasks,
+              ...validTasks.filter(
+                (nt) => !current.tasks.some((et) => et.id === nt.id)
+              ),
+            ];
+
+      const validEvents: CalendarEvent[] = [];
+      for (const ev of rawEvents) {
+        const validated = validateEventPayload(ev, mergedCategories, mergedTasks);
+        if (!('error' in validated)) {
+          const rawId =
+            ev && typeof ev === 'object' && typeof (ev as Record<string, unknown>).id === 'string'
+              ? sanitizeText((ev as Record<string, unknown>).id, 80)
+              : '';
+          validEvents.push({
+            ...validated,
+            id: rawId || validated.id,
+          });
+        }
+      }
+
+      const mergedEvents =
+        mode === 'replace'
+          ? validEvents
+          : [
+              ...current.events,
+              ...validEvents.filter(
+                (ne) => !current.events.some((ee) => ee.id === ne.id)
+              ),
+            ];
+
+      const incomingCovers = sanitizeAlbumCoversMap(rawPayload.musicAlbumCovers);
+      const mergedCovers =
+        mode === 'replace'
+          ? Object.keys(incomingCovers).length > 0 || rawPayload.musicAlbumCovers !== undefined
+            ? incomingCovers
+            : current.musicAlbumCovers ?? {}
+          : { ...(current.musicAlbumCovers ?? {}), ...incomingCovers };
+
+      const targetVaultPath =
+        (mode === 'replace' && incomingVaultPath) ||
+        current.musicVaultPath ||
+        incomingVaultPath ||
+        DEFAULT_MUSIC_VAULT_PATH;
+
+      let restoredPhotoCount = 0;
+      let restoredMdCount = 0;
+      if (!options?.skipAssetRestore) {
+        const assetStats = await restorePortableAssetsFromBundle({
+          dataDir: store.getDataDir(),
+          targetMusicVaultPath: targetVaultPath,
+          rawMusicCovers: rawPayload.musicCovers,
+          rawMusicVaultFiles: rawPayload.musicVaultFiles,
+        });
+        restoredPhotoCount = assetStats.restoredPhotoCount;
+        restoredMdCount = assetStats.restoredMdCount;
+      }
+
+      const nextStore: CalendarStore = {
+        version: 2,
+        categories: mergedCategories,
+        events: mergedEvents,
+        tasks: mergedTasks,
+        kanbanColumns: mergedColumns,
+        sprints: mergedSprints,
+        musicVaultPath: targetVaultPath,
+        musicAlbumCovers: mergedCovers,
+        pacts:
+          mode === 'replace' && Array.isArray(rawPayload.pacts)
+            ? rawPayload.pacts
+            : current.pacts ?? [],
+        fieldNotes:
+          mode === 'replace' && Array.isArray(rawPayload.fieldNotes)
+            ? rawPayload.fieldNotes
+            : current.fieldNotes ?? [],
+        cognitiveScripts:
+          mode === 'replace' && Array.isArray(rawPayload.cognitiveScripts)
+            ? rawPayload.cognitiveScripts
+            : current.cognitiveScripts ?? [],
+        resistanceLogs:
+          mode === 'replace' && Array.isArray(rawPayload.resistanceLogs)
+            ? rawPayload.resistanceLogs
+            : current.resistanceLogs ?? [],
+        plusMinusNext:
+          mode === 'replace' && Array.isArray(rawPayload.plusMinusNext)
+            ? rawPayload.plusMinusNext
+            : current.plusMinusNext ?? [],
+        ...(typeof rawPayload.experimentsExportPath === 'string' &&
+        rawPayload.experimentsExportPath.trim()
+          ? { experimentsExportPath: rawPayload.experimentsExportPath.trim() }
+          : current.experimentsExportPath
+            ? { experimentsExportPath: current.experimentsExportPath }
+            : {}),
+        updatedAt: new Date().toISOString(),
+      };
+
+      return {
+        store: nextStore,
+        result: {
+          events: nextStore.events,
+          categories: nextStore.categories,
+          tasks: nextStore.tasks,
+          kanbanColumns: nextStore.kanbanColumns,
+          sprints: nextStore.sprints,
+          pacts: nextStore.pacts,
+          fieldNotes: nextStore.fieldNotes,
+          cognitiveScripts: nextStore.cognitiveScripts,
+          resistanceLogs: nextStore.resistanceLogs,
+          plusMinusNext: nextStore.plusMinusNext,
+          musicVaultPath: nextStore.musicVaultPath,
+          importedCount: validEvents.length + validTasks.length,
+          restoredPhotoCount,
+          restoredMdCount,
+          restoredPhotoLinksCount: Object.keys(mergedCovers).length,
+        },
+      };
+    });
+
+    const settingsInput = options?.settingsPatch ?? rawPayload.settings;
+    if (mode === 'replace' && settingsInput && typeof settingsInput === 'object') {
+      await settingsStore.update(settingsInput);
+    }
+
+    return result;
+  }
+
+  app.get('/api/backups', async (_req: Request, res: Response) => {
+    try {
+      const settings = await settingsStore.read();
+      const state = await listBackupSnapshots(store.getDataDir(), settings);
+      res.json(state);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to list local backups',
+      });
+    }
+  });
+
+  app.post('/api/backups/run', async (req: Request, res: Response) => {
+    try {
+      const rawTrigger =
+        req.query?.trigger === 'on-close' || req.body?.trigger === 'on-close'
+          ? 'on-close'
+          : 'manual';
+      if (rawTrigger === 'on-close') {
+        const settings = await settingsStore.read();
+        if (!settings.autoBackupOnClose) {
+          const state = await listBackupSnapshots(store.getDataDir(), settings);
+          res.json({ skipped: true, backupsState: state });
+          return;
+        }
+      }
+      const outcome = await runFullBackupWithTrigger(rawTrigger);
+      res.status(201).json(outcome);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Failed to create full backup',
+      });
+    }
+  });
+
+  app.post('/api/backups/restore', async (req: Request, res: Response) => {
+    try {
+      const backupId = typeof req.body?.backupId === 'string' ? req.body.backupId : '';
+      if (!backupId.trim()) {
+        res.status(400).json({ error: 'Backup ID is required' });
+        return;
+      }
+      const mode = req.body?.mode === 'merge' ? 'merge' : 'replace';
+      const [currentStore, currentSettings] = await Promise.all([
+        store.read(),
+        settingsStore.read(),
+      ]);
+      const restored = await readAndRestoreSnapshotAssets({
+        dataDir: store.getDataDir(),
+        settings: currentSettings,
+        backupId,
+        fallbackMusicVaultPath: currentStore.musicVaultPath,
+        restoreMusicVault: req.body?.restoreMusicVault !== false,
+      });
+
+      const imported = await applyCalendarAndAssetImport(
+        restored.calendarPayload as Record<string, unknown>,
+        mode,
+        {
+          skipAssetRestore: true,
+          settingsPatch:
+            req.body?.restoreSettings !== false ? restored.settingsPayload : undefined,
+        }
+      );
+
+      res.json({
+        ...imported,
+        restoredPhotoCount: restored.restoredPhotoCount,
+        restoredMdCount: restored.restoredMdCount,
+      });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Failed to restore backup snapshot',
+      });
+    }
+  });
+
+  app.get('/api/backups/export-bundle', async (_req: Request, res: Response) => {
+    try {
+      const [calendarData, settingsData] = await Promise.all([
+        store.read(),
+        settingsStore.read(),
+      ]);
+      const bundle = await buildPortableFullBundle(
+        store.getDataDir(),
+        calendarData,
+        settingsData
+      );
+      const dateStr = new Date().toISOString().slice(0, 10);
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="tempo-full-backup-${dateStr}.json"`
+      );
+      res.send(JSON.stringify(bundle, null, 2));
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Failed to build portable full backup',
+      });
+    }
+  });
 
   app.post('/api/import', async (req: Request, res: Response) => {
     try {
       const mode = req.body?.mode === 'replace' ? 'replace' : 'merge';
-      const rawCategories = Array.isArray(req.body?.categories) ? req.body.categories : [];
-      const rawEvents = Array.isArray(req.body?.events) ? req.body.events : [];
-      const rawColumns = Array.isArray(req.body?.kanbanColumns)
-        ? req.body.kanbanColumns
-        : [];
-      const rawSprints = Array.isArray(req.body?.sprints) ? req.body.sprints : [];
-      const rawTasks = Array.isArray(req.body?.tasks) ? req.body.tasks : [];
-
-      const result = await store.mutate((current) => {
-        const sanitizedCats: CalendarCategory[] = [];
-        for (const c of rawCategories) {
-          if (!c || typeof c !== 'object') continue;
-          const record = c as Record<string, unknown>;
-          const id = sanitizeText(record.id, 80) || `cat-${crypto.randomUUID()}`;
-          const name = sanitizeText(record.name, 48);
-          if (!name) continue;
-          const colorKey = VALID_COLOR_KEYS.has(record.colorKey as CategoryColorKey)
-            ? (record.colorKey as CategoryColorKey)
-            : 'cobalt';
-          sanitizedCats.push({
-            id,
-            name,
-            colorKey,
-            visible: typeof record.visible === 'boolean' ? record.visible : true,
-          });
-        }
-
-        const mergedCategories =
-          mode === 'replace'
-            ? sanitizedCats.length > 0
-              ? sanitizedCats
-              : current.categories
-            : [
-                ...current.categories,
-                ...sanitizedCats.filter(
-                  (nc) => !current.categories.some((ec) => ec.id === nc.id)
-                ),
-              ];
-
-        const sanitizedCols: KanbanColumn[] = [];
-        for (const col of rawColumns) {
-          if (!col || typeof col !== 'object') continue;
-          const record = col as Record<string, unknown>;
-          const id = sanitizeText(record.id, 80) || `col-${crypto.randomUUID()}`;
-          const name = sanitizeText(record.name, 48);
-          if (!name) continue;
-          const colorKey = VALID_COLOR_KEYS.has(record.colorKey as CategoryColorKey)
-            ? (record.colorKey as CategoryColorKey)
-            : 'cobalt';
-          sanitizedCols.push({
-            id,
-            name,
-            colorKey,
-            order:
-              typeof record.order === 'number' && Number.isFinite(record.order)
-                ? record.order
-                : sanitizedCols.length,
-            isDoneColumn: Boolean(record.isDoneColumn),
-          });
-        }
-
-        const mergedColumns =
-          mode === 'replace'
-            ? sanitizedCols.length > 0
-              ? sanitizedCols
-              : current.kanbanColumns
-            : [
-                ...current.kanbanColumns,
-                ...sanitizedCols.filter(
-                  (nc) => !current.kanbanColumns.some((ec) => ec.id === nc.id)
-                ),
-              ];
-
-        const validSprints: Sprint[] = [];
-        for (const sp of rawSprints) {
-          if (!sp || typeof sp !== 'object') continue;
-          const r = sp as Record<string, unknown>;
-          const name = sanitizeText(r.name, 80);
-          if (!name || !isValidDateString(r.startDate) || !isValidDateString(r.endDate)) {
-            continue;
-          }
-          validSprints.push({
-            id: sanitizeText(r.id, 80) || `spr-${crypto.randomUUID()}`,
-            name,
-            goal: sanitizeText(r.goal, 400),
-            startDate: r.startDate,
-            endDate: r.endDate,
-            status: VALID_SPRINT_STATUSES.has(r.status as SprintStatus)
-              ? (r.status as SprintStatus)
-              : 'planned',
-            createdAt:
-              typeof r.createdAt === 'string' ? r.createdAt : new Date().toISOString(),
-          });
-        }
-
-        const mergedSprints =
-          mode === 'replace'
-            ? validSprints
-            : [
-                ...current.sprints,
-                ...validSprints.filter(
-                  (ns) => !current.sprints.some((es) => es.id === ns.id)
-                ),
-              ];
-
-        const validTasks: TaskItem[] = [];
-        for (const t of rawTasks) {
-          const validated = validateTaskPayload(
-            t,
-            mergedCategories,
-            mergedColumns,
-            mergedSprints
-          );
-          if (!('error' in validated)) {
-            const rawId =
-              t && typeof t === 'object' && typeof (t as Record<string, unknown>).id === 'string'
-                ? sanitizeText((t as Record<string, unknown>).id, 80)
-                : '';
-            validTasks.push({
-              ...validated,
-              id: rawId || validated.id,
-            });
-          }
-        }
-
-        const mergedTasks =
-          mode === 'replace'
-            ? validTasks
-            : [
-                ...current.tasks,
-                ...validTasks.filter(
-                  (nt) => !current.tasks.some((et) => et.id === nt.id)
-                ),
-              ];
-
-        const validEvents: CalendarEvent[] = [];
-        for (const ev of rawEvents) {
-          const validated = validateEventPayload(ev, mergedCategories, mergedTasks);
-          if (!('error' in validated)) {
-            const rawId =
-              ev && typeof ev === 'object' && typeof (ev as Record<string, unknown>).id === 'string'
-                ? sanitizeText((ev as Record<string, unknown>).id, 80)
-                : '';
-            validEvents.push({
-              ...validated,
-              id: rawId || validated.id,
-            });
-          }
-        }
-
-        const mergedEvents =
-          mode === 'replace'
-            ? validEvents
-            : [
-                ...current.events,
-                ...validEvents.filter(
-                  (ne) => !current.events.some((ee) => ee.id === ne.id)
-                ),
-              ];
-
-        const nextStore: CalendarStore = {
-          version: 2,
-          categories: mergedCategories,
-          events: mergedEvents,
-          tasks: mergedTasks,
-          kanbanColumns: mergedColumns,
-          sprints: mergedSprints,
-          musicVaultPath: current.musicVaultPath || DEFAULT_MUSIC_VAULT_PATH,
-          pacts:
-            mode === 'replace' && Array.isArray(req.body?.pacts)
-              ? req.body.pacts
-              : current.pacts ?? [],
-          fieldNotes:
-            mode === 'replace' && Array.isArray(req.body?.fieldNotes)
-              ? req.body.fieldNotes
-              : current.fieldNotes ?? [],
-          cognitiveScripts:
-            mode === 'replace' && Array.isArray(req.body?.cognitiveScripts)
-              ? req.body.cognitiveScripts
-              : current.cognitiveScripts ?? [],
-          resistanceLogs:
-            mode === 'replace' && Array.isArray(req.body?.resistanceLogs)
-              ? req.body.resistanceLogs
-              : current.resistanceLogs ?? [],
-          plusMinusNext:
-            mode === 'replace' && Array.isArray(req.body?.plusMinusNext)
-              ? req.body.plusMinusNext
-              : current.plusMinusNext ?? [],
-          ...(current.experimentsExportPath
-            ? { experimentsExportPath: current.experimentsExportPath }
-            : {}),
-          updatedAt: new Date().toISOString(),
-        };
-
-        return {
-          store: nextStore,
-          result: {
-            events: nextStore.events,
-            categories: nextStore.categories,
-            tasks: nextStore.tasks,
-            kanbanColumns: nextStore.kanbanColumns,
-            sprints: nextStore.sprints,
-            pacts: nextStore.pacts,
-            fieldNotes: nextStore.fieldNotes,
-            cognitiveScripts: nextStore.cognitiveScripts,
-            resistanceLogs: nextStore.resistanceLogs,
-            plusMinusNext: nextStore.plusMinusNext,
-            importedCount: validEvents.length + validTasks.length,
-          },
-        };
-      });
-
+      const payload =
+        req.body && typeof req.body === 'object'
+          ? (req.body as Record<string, unknown>)
+          : {};
+      const result = await applyCalendarAndAssetImport(payload, mode);
       res.json(result);
     } catch {
       res.status(400).json({ error: 'Invalid calendar backup file' });
@@ -2095,6 +2736,11 @@ export async function startServer(options: ServerOptions = {}): Promise<{
     server,
     port: actualPort,
     dataFilePath: store.getDataFilePath(),
+    runCloseBackup: async () => {
+      const settings = await settingsStore.read();
+      if (!settings.autoBackupOnClose) return;
+      await runFullBackupWithTrigger('on-close');
+    },
   };
 }
 

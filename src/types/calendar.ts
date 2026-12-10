@@ -107,7 +107,7 @@ export interface Sprint {
   createdAt: string;
 }
 
-export type MusicArtistStatus = 'ouvi' | 'para-ouvir' | 'unlisted';
+export type MusicArtistStatus = 'listened' | 'to-listen' | 'unlisted';
 
 export interface MusicLikedSong {
   title: string;
@@ -119,7 +119,7 @@ export interface MusicAlbum {
   id: string;
   title: string;
   fileName: string;
-  date: string; // DD/MM/YYYY
+  date: string; // Release date (DD/MM/YYYY, MM/YYYY, or YYYY)
   artistName: string;
   rating?: number; // 0..10
   likedSongs: MusicLikedSong[];
@@ -127,6 +127,7 @@ export interface MusicAlbum {
   hasFile: boolean;
   rawContent: string;
   updatedAt?: string;
+  coverUrl?: string;
 }
 
 export interface MusicArtist {
@@ -145,10 +146,10 @@ export interface MusicLibraryState {
   vaultPath: string;
   defaultVaultPath: string;
   exists: boolean;
-  hasArtistasIndex: boolean;
-  hasAlbunsIndex: boolean;
-  hasArtistasDir: boolean;
-  hasAlbunsDir: boolean;
+  hasArtistsIndex: boolean;
+  hasAlbumsIndex: boolean;
+  hasArtistsDir: boolean;
+  hasAlbumsDir: boolean;
   error?: string;
   artists: MusicArtist[];
   albums: MusicAlbum[];
@@ -246,6 +247,7 @@ export interface CalendarStore {
   kanbanColumns: KanbanColumn[];
   sprints: Sprint[];
   musicVaultPath?: string;
+  musicAlbumCovers?: Record<string, string>;
   pacts?: ExperimentPact[];
   fieldNotes?: FieldNote[];
   cognitiveScripts?: CognitiveScript[];
@@ -255,8 +257,55 @@ export interface CalendarStore {
   updatedAt: string;
 }
 
+export type AppThemeId =
+  | 'midnight-blue'
+  | 'lavender-dusk'
+  | 'sage-forest'
+  | 'rose-plum'
+  | 'peach-sand'
+  | 'mist-teal';
+
+export type ExperimentsVisualMode = 'city' | 'graph' | 'both' | 'none';
+
+export interface AppSettings {
+  themeId: AppThemeId;
+  sidebarDefaultOpen: boolean;
+  use24h: boolean;
+  showEarlyHours: boolean;
+  experimentsVisualMode: ExperimentsVisualMode;
+  autoBackupOnClose: boolean;
+  backupFolderPath?: string;
+  updatedAt: string;
+}
+
+export type BackupTrigger = 'manual' | 'on-close';
+
+export interface BackupManifest {
+  id: string;
+  createdAt: string;
+  trigger: BackupTrigger;
+  backupDir: string;
+  eventsCount: number;
+  tasksCount: number;
+  sprintsCount: number;
+  pactsCount: number;
+  musicMarkdownCount: number;
+  photoLinksCount: number;
+  photoFilesCount: number;
+  totalBytes: number;
+}
+
+export interface BackupsState {
+  defaultBackupDir: string;
+  activeBackupDir: string;
+  autoBackupOnClose: boolean;
+  backups: BackupManifest[];
+}
+
 export interface StorageInfo {
   dataFilePath: string;
+  settingsFilePath?: string;
+  backupDirPath?: string;
   isDesktopApp: boolean;
   platform: string;
 }

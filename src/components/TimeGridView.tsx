@@ -84,6 +84,8 @@ export function TimeGridView({
     searchQuery,
     use24h,
     showDueTasksOnCalendar,
+    settings,
+    updateSettings,
     updateEvent,
     updateTask,
     setAnchorDate,
@@ -92,13 +94,14 @@ export function TimeGridView({
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const columnsContainerRef = useRef<HTMLDivElement | null>(null);
 
-  const [showEarlyHours, setShowEarlyHours] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem('tempo-show-early-hours') === 'true';
-    } catch {
-      return false;
-    }
-  });
+  const showEarlyHours = settings.showEarlyHours;
+  const setShowEarlyHours = (
+    updater: boolean | ((prev: boolean) => boolean)
+  ) => {
+    const nextVal =
+      typeof updater === 'function' ? updater(showEarlyHours) : updater;
+    void updateSettings({ showEarlyHours: nextVal });
+  };
   const [dragOp, setDragOp] = useState<DragOperation | null>(null);
   const [pendingRecurring, setPendingRecurring] =
     useState<PendingRecurringMove | null>(null);
@@ -117,14 +120,6 @@ export function TimeGridView({
   const gridHeight = hours.length * HOUR_HEIGHT;
 
   const todayKey = getTodayKey();
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem('tempo-show-early-hours', String(showEarlyHours));
-    } catch {
-      // Ignore storage errors
-    }
-  }, [showEarlyHours]);
 
   useEffect(() => {
     const id = window.setInterval(() => {

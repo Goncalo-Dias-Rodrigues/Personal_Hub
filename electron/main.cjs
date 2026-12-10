@@ -140,6 +140,29 @@ async function createDesktopWindow() {
     }
   );
 
+  let isClosingWithBackup = false;
+
+  mainWindow.on('close', (event) => {
+    if (isClosingWithBackup) return;
+    event.preventDefault();
+    isClosingWithBackup = true;
+
+    const backupTask = serverHandle?.runCloseBackup
+      ? Promise.race([
+          serverHandle.runCloseBackup().catch((err) => {
+            console.warn('Auto-backup on close failed:', err);
+          }),
+          new Promise((resolve) => setTimeout(resolve, 8000)),
+        ])
+      : Promise.resolve();
+
+    backupTask.finally(() => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.close();
+      }
+    });
+  });
+
   mainWindow.on('maximize', () => {
     mainWindow?.webContents.send('window:maximized-change', true);
   });
@@ -149,11 +172,14 @@ async function createDesktopWindow() {
   });
 
   mainWindow.once('ready-to-show', () => {
-    mainWindow?.show();
+    if (!mainWindow) return;
+    mainWindow.maximize();
+    mainWindow.show();
   });
 
   await mainWindow.loadURL(targetUrl);
   if (mainWindow && !mainWindow.isVisible()) {
+    mainWindow.maximize();
     mainWindow.show();
   }
 

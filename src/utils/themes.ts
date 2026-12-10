@@ -1,10 +1,6 @@
-export type PastelThemeId =
-  | 'midnight-blue'
-  | 'lavender-dusk'
-  | 'sage-forest'
-  | 'rose-plum'
-  | 'peach-sand'
-  | 'mist-teal';
+import type { AppThemeId } from '../types/calendar';
+
+export type PastelThemeId = AppThemeId;
 
 export interface PastelThemeDefinition {
   id: PastelThemeId;
