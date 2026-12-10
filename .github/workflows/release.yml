@@ -47,9 +47,58 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git config core.autocrlf false
           git reset --hard HEAD
+          git fetch --tags --force origin
           git pull --rebase --autostash origin main
 
-          NEW_VER=$(npm version patch --no-git-tag-version | tr -d 'v')
+          NEW_VER=$(node -e '
+            const fs = require("fs");
+            const { execSync } = require("child_process");
+
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            const parseSemver = (raw) => {
+              const match = String(raw || "").trim().match(/^v?(\d+)\.(\d+)\.(\d+)$/);
+              if (!match) return null;
+              return [Number(match[1]), Number(match[2]), Number(match[3])];
+            };
+            const compareSemver = (a, b) => {
+              for (let i = 0; i < 3; i++) {
+                if (a[i] !== b[i]) return a[i] - b[i];
+              }
+              return 0;
+            };
+
+            const existingTags = new Set();
+            const collectTags = (cmd) => {
+              try {
+                const out = execSync(cmd, { encoding: "utf8" });
+                for (const line of out.split(/\r?\n/)) {
+                  const trimmed = line.trim();
+                  if (!trimmed) continue;
+                  const refPart = trimmed.includes("\t") ? trimmed.split("\t")[1] : trimmed;
+                  const tagName = refPart.replace(/^refs\/tags\//, "").replace(/\^\{\}$/, "");
+                  if (tagName) existingTags.add(tagName);
+                }
+              } catch {}
+            };
+
+            collectTags("git tag -l");
+            collectTags("git ls-remote --tags origin");
+
+            let highest = parseSemver(pkg.version) || [1, 0, 0];
+            for (const tag of existingTags) {
+              const parsed = parseSemver(tag);
+              if (parsed && compareSemver(parsed, highest) > 0) {
+                highest = parsed;
+              }
+            }
+
+            const next = [highest[0], highest[1], highest[2] + 1];
+            while (existingTags.has(`v${next[0]}.${next[1]}.${next[2]}`)) {
+              next[2] += 1;
+            }
+            console.log(`${next[0]}.${next[1]}.${next[2]}`);
+          ')
+          npm version "${NEW_VER}" --no-git-tag-version --allow-same-version >/dev/null
           export NEW_VER
           echo "Building version v${NEW_VER}..."
 
@@ -97,8 +146,8 @@ jobs:
 
           git add package.json
           git commit -m "chore(release): v${NEW_VER} [skip ci]"
-          git tag "v${NEW_VER}"
           git push origin HEAD:main
+          git tag "v${NEW_VER}"
           git push origin "v${NEW_VER}"
 
           ASSETS=("release/Tempo-Setup-${NEW_VER}.exe" "release/latest.yml")
