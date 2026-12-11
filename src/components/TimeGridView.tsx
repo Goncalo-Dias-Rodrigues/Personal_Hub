@@ -17,6 +17,7 @@ import {
   computeOverlapLayout,
   expandEventsForRange,
 } from '../utils/recurrence';
+import { isTaskInAppMode } from '../utils/taskMode';
 
 const HOUR_HEIGHT = 64; // px per hour
 const DEFAULT_START_HOUR = 7;
@@ -77,6 +78,7 @@ export function TimeGridView({
   onSelectTask,
 }: TimeGridViewProps) {
   const {
+    appMode,
     events,
     tasks,
     categories,
@@ -176,6 +178,7 @@ export function TimeGridView({
     if (!showDueTasksOnCalendar) return map;
     const q = searchQuery.trim().toLowerCase();
     for (const t of tasks) {
+      if (!isTaskInAppMode(t, appMode)) continue;
       if (!t.dueDate || t.dueDate < rangeStart || t.dueDate > rangeEnd) continue;
       if (!visibleCategoryIds.has(t.categoryId)) continue;
       if (q && !t.title.toLowerCase().includes(q)) continue;
@@ -186,6 +189,7 @@ export function TimeGridView({
     return map;
   }, [
     tasks,
+    appMode,
     showDueTasksOnCalendar,
     rangeStart,
     rangeEnd,

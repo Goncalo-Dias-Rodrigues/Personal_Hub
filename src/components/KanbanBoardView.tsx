@@ -20,6 +20,7 @@ import {
   CATEGORY_COLORS,
 } from '../utils/categoryColors';
 import { formatMinutes } from '../utils/dateUtils';
+import { isTaskInAppMode } from '../utils/taskMode';
 
 interface KanbanBoardViewProps {
   onOpenTaskModal: (task?: TaskItem, presetColumnId?: string) => void;
@@ -88,9 +89,14 @@ export function KanbanBoardView({
     [sprints]
   );
 
+  const workTasks = useMemo(
+    () => tasks.filter((t) => isTaskInAppMode(t, 'work')),
+    [tasks]
+  );
+
   const filteredTasks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return tasks.filter((t) => {
+    return workTasks.filter((t) => {
       if (!visibleCategoryIds.has(t.categoryId)) return false;
       if (sprintScope === 'backlog' && t.sprintId) return false;
       if (sprintScope === 'active' && activeSprint && t.sprintId !== activeSprint.id) {
@@ -113,7 +119,7 @@ export function KanbanBoardView({
       }
       return true;
     });
-  }, [tasks, visibleCategoryIds, sprintScope, activeSprint, searchQuery]);
+  }, [workTasks, visibleCategoryIds, sprintScope, activeSprint, searchQuery]);
 
   const tasksByColumn = useMemo(() => {
     const map = new Map<string, TaskItem[]>();
@@ -146,6 +152,7 @@ export function KanbanBoardView({
     const col = kanbanColumns.find((c) => c.id === columnId);
     await createTask({
       title: trimmed,
+      mode: 'work',
       columnId,
       completed: col?.isDoneColumn ?? false,
       sprintId:
@@ -202,7 +209,7 @@ export function KanbanBoardView({
             onChange={(e) => setSprintScope(e.target.value)}
             className="h-8 px-2.5 rounded-lg bg-[#141C2B] border border-white/[0.08] text-xs text-slate-200"
           >
-            <option value="all">All Tasks ({tasks.length})</option>
+            <option value="all">All Tasks ({workTasks.length})</option>
             {activeSprint && (
               <option value="active">Active Sprint: {activeSprint.name}</option>
             )}

@@ -1,7 +1,7 @@
-import { Check, Clock, Database, HardDriveDownload, Palette, PanelLeft, ShieldCheck, X } from 'lucide-react';
+import { Briefcase, Check, Clock, Database, HardDriveDownload, Headphones, Palette, PanelLeft, ShieldCheck, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useCalendar } from '../context/CalendarContext';
-import type { BackupManifest } from '../types/calendar';
+import type { AppMode, BackupManifest } from '../types/calendar';
 import {
   PASTEL_DARK_THEMES,
   type PastelThemeId,
@@ -11,6 +11,8 @@ interface SettingsModalProps {
   open: boolean;
   themeId: PastelThemeId;
   onSelectTheme: (themeId: PastelThemeId) => void;
+  hobbyThemeId: PastelThemeId;
+  onSelectHobbyTheme: (themeId: PastelThemeId) => void;
   sidebarDefaultOpen: boolean;
   onToggleSidebarDefault: (val: boolean) => void;
   onOpenBackup: () => void;
@@ -21,15 +23,24 @@ export function SettingsModal({
   open,
   themeId,
   onSelectTheme,
+  hobbyThemeId,
+  onSelectHobbyTheme,
   sidebarDefaultOpen,
   onToggleSidebarDefault,
   onOpenBackup,
   onClose,
 }: SettingsModalProps) {
-  const { use24h, setUse24h, settings, updateSettings, runFullBackup } = useCalendar();
+  const { appMode, use24h, setUse24h, settings, updateSettings, runFullBackup } = useCalendar();
+  const [themeTarget, setThemeTarget] = useState<AppMode>(appMode);
   const [backingUp, setBackingUp] = useState(false);
   const [lastBackupResult, setLastBackupResult] = useState<BackupManifest | null>(null);
   const [backupError, setBackupError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      setThemeTarget(appMode);
+    }
+  }, [open, appMode]);
 
   async function handleRunBackupFromSettings() {
     setBackingUp(true);
@@ -87,21 +98,59 @@ export function SettingsModal({
         </div>
 
         <div className="p-5 space-y-5 max-h-[75vh] overflow-y-auto">
-          {/* Pastel Dark Themes */}
-          <div className="space-y-2.5">
-            <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
-              <Palette size={14} className="text-blue-400" />
-              <span>Pastel Dark Theme</span>
+          {/* Pastel Dark Themes (Per-Mode) */}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
+                <Palette size={14} className="text-blue-400" />
+                <span>Pastel Dark Theme</span>
+              </div>
+
+              <div className="flex items-center p-0.5 rounded-lg bg-[#0B101B] border border-white/[0.08]">
+                <button
+                  type="button"
+                  onClick={() => setThemeTarget('work')}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                    themeTarget === 'work'
+                      ? 'bg-blue-600 text-white'
+                      : 'text-slate-400 hover:text-slate-100'
+                  }`}
+                >
+                  <Briefcase size={12} />
+                  <span>Working Mode</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setThemeTarget('hobby')}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                    themeTarget === 'hobby'
+                      ? 'bg-blue-600 text-white'
+                      : 'text-slate-400 hover:text-slate-100'
+                  }`}
+                >
+                  <Headphones size={12} />
+                  <span>Hobby Mode</span>
+                </button>
+              </div>
             </div>
+
+            <p className="text-[11px] text-slate-400">
+              {themeTarget === 'hobby'
+                ? 'Choose a separate pastel theme when switched to Hobby Mode.'
+                : 'Choose the pastel theme for Working Mode.'}
+            </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {PASTEL_DARK_THEMES.map((theme) => {
-                const selected = theme.id === themeId;
+                const selectedId = themeTarget === 'hobby' ? hobbyThemeId : themeId;
+                const selected = theme.id === selectedId;
+                const onPick =
+                  themeTarget === 'hobby' ? onSelectHobbyTheme : onSelectTheme;
                 return (
                   <button
                     key={theme.id}
                     type="button"
-                    onClick={() => onSelectTheme(theme.id)}
+                    onClick={() => onPick(theme.id)}
                     aria-pressed={selected}
                     className={`p-3 rounded-xl border text-left transition-colors ${
                       selected

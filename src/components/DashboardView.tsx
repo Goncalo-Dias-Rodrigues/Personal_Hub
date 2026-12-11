@@ -1,5 +1,6 @@
 import {
   ArrowRight,
+  Briefcase,
   Calendar,
   CalendarPlus,
   Check,
@@ -8,6 +9,7 @@ import {
   Disc3,
   Eye,
   Flag,
+  Headphones,
   Kanban,
   MapPin,
   Plus,
@@ -29,6 +31,7 @@ import {
   getTodayKey,
 } from '../utils/dateUtils';
 import { expandEventsForRange } from '../utils/recurrence';
+import { isTaskInAppMode } from '../utils/taskMode';
 
 interface DashboardViewProps {
   onOpenNewEvent: (preset?: {
@@ -64,6 +67,7 @@ export function DashboardView({
   onScheduleTask,
 }: DashboardViewProps) {
   const {
+    appMode,
     events,
     tasks,
     categories,
@@ -168,9 +172,10 @@ export function DashboardView({
     [todayEvents]
   );
 
-  // 2. Today's Tasks (Overdue + Due Today + Active Focus fallback)
+  // 2. Today's Tasks (Scoped by active Work / Hobby Super Tag)
   const visibleTasks = useMemo(() => {
     return tasks.filter((t) => {
+      if (!isTaskInAppMode(t, appMode)) return false;
       if (!visibleCategoryIds.has(t.categoryId)) return false;
       if (!q) return true;
       return (
@@ -179,7 +184,12 @@ export function DashboardView({
         t.labels.some((l) => l.toLowerCase().includes(q))
       );
     });
-  }, [tasks, visibleCategoryIds, q]);
+  }, [tasks, appMode, visibleCategoryIds, q]);
+
+  const workTasks = useMemo(
+    () => tasks.filter((t) => isTaskInAppMode(t, 'work')),
+    [tasks]
+  );
 
   const overdueTasks = useMemo(() => {
     return visibleTasks
@@ -213,27 +223,31 @@ export function DashboardView({
       .filter((t) => {
         if (t.completed) return false;
         if (t.dueDate && t.dueDate <= todayKey) return false;
-        if (activeSprint && t.sprintId === activeSprint.id) return true;
+        if (appMode === 'work' && activeSprint && t.sprintId === activeSprint.id) {
+          return true;
+        }
         return t.priority === 'urgent' || t.priority === 'high' || !t.dueDate;
       })
       .sort((a, b) => {
-        const aInSprint = activeSprint && a.sprintId === activeSprint.id ? 1 : 0;
-        const bInSprint = activeSprint && b.sprintId === activeSprint.id ? 1 : 0;
-        if (bInSprint !== aInSprint) return bInSprint - aInSprint;
+        if (appMode === 'work' && activeSprint) {
+          const aInSprint = a.sprintId === activeSprint.id ? 1 : 0;
+          const bInSprint = b.sprintId === activeSprint.id ? 1 : 0;
+          if (bInSprint !== aInSprint) return bInSprint - aInSprint;
+        }
         return PRIORITY_WEIGHT[b.priority] - PRIORITY_WEIGHT[a.priority];
       })
       .slice(0, 4);
-  }, [visibleTasks, todayKey, activeSprint]);
+  }, [visibleTasks, todayKey, appMode, activeSprint]);
 
   const openDueTodayCount = useMemo(
     () => dueTodayTasks.filter((t) => !t.completed).length,
     [dueTodayTasks]
   );
 
-  // 3. Sprint & Board Metrics
+  // 3. Sprint & Board Metrics (Working Mode only)
   const sprintStats = useMemo(() => {
     if (!activeSprint) return null;
-    const list = tasks.filter((t) => t.sprintId === activeSprint.id);
+    const list = workTasks.filter((t) => t.sprintId === activeSprint.id);
     const done = list.filter((t) => t.completed);
     const totalPts = list.reduce((s, t) => s + (t.storyPoints ?? 0), 0);
     const donePts = done.reduce((s, t) => s + (t.storyPoints ?? 0), 0);
@@ -246,16 +260,16 @@ export function DashboardView({
       donePts,
       pct,
     };
-  }, [activeSprint, tasks]);
+  }, [activeSprint, workTasks]);
 
   const boardColumnCounts = useMemo(() => {
     return [...kanbanColumns]
       .sort((a, b) => a.order - b.order)
       .map((col) => ({
         column: col,
-        count: tasks.filter((t) => t.columnId === col.id).length,
+        count: workTasks.filter((t) => t.columnId === col.id).length,
       }));
-  }, [kanbanColumns, tasks]);
+  }, [kanbanColumns, workTasks]);
 
   // 4. Tiny Experiments Today
   const activePacts = useMemo(
@@ -272,19 +286,41 @@ export function DashboardView({
 
   const latestFieldNote = fieldNotes[0] ?? null;
 
-  // 5. Music Snapshot
+  // 5. Music Snapshot (Expanded in Hobby Mode)
   const toListenArtists = useMemo(
     () =>
       (musicLibrary?.artists ?? [])
         .filter((a) => a.status === 'to-listen')
-        .slice(0, 3),
+        .slice(0, 6),
+    [musicLibrary]
+  );
+
+  const listenedArtistCount = useMemo(
+    () =>
+      (musicLibrary?.artists ?? []).filter((a) => a.status === 'listened')
+        .length,
+    [musicLibrary]
+  );
+
+  const toListenCount = useMemo(
+    () =>
+      (musicLibrary?.artists ?? []).filter((a) => a.status === 'to-listen')
+        .length,
     [musicLibrary]
   );
 
   const recentRatedAlbums = useMemo(() => {
     const list = [...(musicLibrary?.albums ?? [])];
     list.sort((a, b) => (b.rating ?? -1) - (a.rating ?? -1));
-    return list.slice(0, 3);
+    return list.slice(0, 6);
+  }, [musicLibrary]);
+
+  const recentCatalogAlbums = useMemo(() => {
+    const list = [...(musicLibrary?.albums ?? [])];
+    list.sort((a, b) =>
+      (b.updatedAt || b.date || '').localeCompare(a.updatedAt || a.date || '')
+    );
+    return list.slice(0, 6);
   }, [musicLibrary]);
 
   async function handleQuickAddTodayTask(e: FormEvent) {
@@ -295,6 +331,7 @@ export function DashboardView({
     try {
       await createTask({
         title: clean,
+        mode: appMode,
         priority: quickTaskPriority,
         dueDate: todayKey,
         categoryId: categories[0]?.id,
@@ -327,6 +364,16 @@ export function DashboardView({
       {/* Top Today Summary Strip */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
+          <div className="flex items-center gap-2 text-xs font-medium text-blue-300 mb-1">
+            {appMode === 'hobby' ? (
+              <Headphones size={13} />
+            ) : (
+              <Briefcase size={13} />
+            )}
+            <span>
+              {appMode === 'hobby' ? 'Hobby Mode Overview' : 'Working Mode Overview'}
+            </span>
+          </div>
           <h1 className="font-display text-xl md:text-2xl font-bold text-slate-50 tracking-tight">
             Today · {formatPeriodTitle(todayKey, 'day')}
           </h1>
@@ -334,19 +381,33 @@ export function DashboardView({
             <span>{todayEvents.length} scheduled</span>
             <span aria-hidden="true">·</span>
             <span>
-              {openDueTodayCount + overdueTasks.length} tasks for today
+              {openDueTodayCount + overdueTasks.length}{' '}
+              {appMode === 'hobby' ? 'hobby tasks for today' : 'tasks for today'}
             </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              {pactsCheckedInToday}/{activePacts.length} pacts logged
-            </span>
-            {activeSprint && sprintStats && (
+            {appMode === 'work' ? (
               <>
                 <span aria-hidden="true">·</span>
                 <span>
-                  {activeSprint.name} {sprintStats.pct}%
+                  {pactsCheckedInToday}/{activePacts.length} pacts logged
                 </span>
+                {activeSprint && sprintStats && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      {activeSprint.name} {sprintStats.pct}%
+                    </span>
+                  </>
+                )}
               </>
+            ) : (
+              musicLibrary?.exists && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>{musicLibrary.albums.length} albums</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{toListenCount} artists to listen</span>
+                </>
+              )
             )}
           </div>
         </div>
@@ -366,7 +427,7 @@ export function DashboardView({
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white transition-colors whitespace-nowrap"
           >
             <Plus size={14} />
-            <span>Add Task</span>
+            <span>{appMode === 'hobby' ? 'Add Hobby Task' : 'Add Task'}</span>
           </button>
         </div>
       </div>
@@ -529,26 +590,30 @@ export function DashboardView({
             <div className="flex items-center gap-2 min-w-0">
               <CheckSquare size={15} className="text-emerald-400 shrink-0" />
               <h2 className="font-display text-sm font-semibold text-slate-100 truncate">
-                Today’s Tasks
+                {appMode === 'hobby' ? 'Today’s Hobby Tasks' : 'Today’s Tasks'}
               </h2>
               <span className="font-mono-tabular text-xs text-slate-500">
                 {openDueTodayCount + overdueTasks.length} open
               </span>
             </div>
             <div className="flex items-center gap-3 shrink-0">
-              <button
-                type="button"
-                onClick={() => setWorkspaceMode('board')}
-                className="text-xs font-medium text-slate-400 hover:text-slate-100 whitespace-nowrap"
-              >
-                Board
-              </button>
+              {appMode === 'work' && (
+                <button
+                  type="button"
+                  onClick={() => setWorkspaceMode('board')}
+                  className="text-xs font-medium text-slate-400 hover:text-slate-100 whitespace-nowrap"
+                >
+                  Board
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setWorkspaceMode('tasks')}
                 className="inline-flex items-center gap-1 text-xs font-medium text-blue-400 hover:text-blue-300 whitespace-nowrap"
               >
-                <span>Open Tasks</span>
+                <span>
+                  {appMode === 'hobby' ? 'Open Hobby Tasks' : 'Open Tasks'}
+                </span>
                 <ArrowRight size={12} />
               </button>
             </div>
@@ -564,7 +629,11 @@ export function DashboardView({
               maxLength={140}
               value={quickTaskTitle}
               onChange={(e) => setQuickTaskTitle(e.target.value)}
-              placeholder="Add a task for today..."
+              placeholder={
+                appMode === 'hobby'
+                  ? 'Add a hobby task for today...'
+                  : 'Add a task for today...'
+              }
               className="flex-1 min-w-0 h-8 px-3 rounded-lg bg-[#090D16] border border-white/[0.1] text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
             />
             <select
@@ -746,9 +815,11 @@ export function DashboardView({
               <div className="pt-2 border-t border-white/[0.06] space-y-2">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-medium text-slate-400">
-                    {activeSprint
+                    {appMode === 'work' && activeSprint
                       ? `Up Next · ${activeSprint.name} & Priority`
-                      : 'Up Next · Priority Backlog'}
+                      : appMode === 'hobby'
+                        ? 'Up Next · Hobby Queue'
+                        : 'Up Next · Priority Backlog'}
                   </span>
                 </div>
                 <ul className="space-y-1">
@@ -798,393 +869,445 @@ export function DashboardView({
         </section>
       </div>
 
-      {/* Secondary Row: Sprints & Board · Tiny Experiments · Music Vault (2 Columns) */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-stretch">
-        {/* Card 1: Sprints & Board */}
-        <section className="rounded-xl bg-[#0D1320] border border-white/[0.08] p-4 flex flex-col justify-between gap-4">
-          <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <Flag size={14} className="text-indigo-400 shrink-0" />
-                <h2 className="font-display text-sm font-semibold text-slate-100 truncate">
-                  Sprints & Board
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setWorkspaceMode('sprints')}
-                className="inline-flex items-center gap-1 text-xs font-medium text-blue-400 hover:text-blue-300 shrink-0"
-              >
-                <span>Sprints</span>
-                <ArrowRight size={12} />
-              </button>
-            </div>
-
-            {activeSprint && sprintStats ? (
-              <div className="space-y-2 pb-3 border-b border-white/[0.06]">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-slate-100 truncate">
-                      {activeSprint.name}
-                    </p>
-                    <p className="font-mono-tabular text-[11px] text-slate-400">
-                      {activeSprint.startDate} – {activeSprint.endDate} ·{' '}
-                      <span
-                        className={
-                          activeSprint.status === 'active'
-                            ? 'text-emerald-300'
-                            : 'text-amber-300'
-                        }
-                      >
-                        {activeSprint.status}
-                      </span>
-                    </p>
-                  </div>
-                  <span className="font-mono-tabular text-xs font-semibold text-slate-200 shrink-0">
-                    {sprintStats.pct}%
-                  </span>
+      {/* Secondary Row: Work (Sprints & Board + Tiny Experiments) OR Hobby (Expanded Music Vault) */}
+      {appMode === 'work' ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-stretch">
+          {/* Card 1: Sprints & Board */}
+          <section className="rounded-xl bg-[#0D1320] border border-white/[0.08] p-4 flex flex-col justify-between gap-4">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Flag size={14} className="text-indigo-400 shrink-0" />
+                  <h2 className="font-display text-sm font-semibold text-slate-100 truncate">
+                    Sprints & Board
+                  </h2>
                 </div>
-                <div className="h-1.5 rounded-full bg-[#192338] overflow-hidden">
-                  <div
-                    className="h-full bg-blue-500 transition-all"
-                    style={{ width: `${sprintStats.pct}%` }}
-                  />
-                </div>
-                <p className="font-mono-tabular text-[11px] text-slate-400">
-                  {sprintStats.doneTasks}/{sprintStats.totalTasks} tasks
-                  {sprintStats.totalPts > 0
-                    ? ` · ${sprintStats.donePts}/${sprintStats.totalPts} pts`
-                    : ''}
-                </p>
-              </div>
-            ) : (
-              <div className="pb-3 border-b border-white/[0.06] text-xs text-slate-400">
-                No active sprint. Plan a sprint to track milestone velocity.
-              </div>
-            )}
-
-            {/* Board Columns Distribution */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between text-xs">
-                <span className="inline-flex items-center gap-1.5 text-slate-400 font-medium">
-                  <Kanban size={12} />
-                  <span>Board Snapshot</span>
-                </span>
                 <button
                   type="button"
-                  onClick={() => setWorkspaceMode('board')}
-                  className="text-blue-400 hover:text-blue-300 font-medium"
+                  onClick={() => setWorkspaceMode('sprints')}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-blue-400 hover:text-blue-300 shrink-0"
                 >
-                  Open Board
+                  <span>Sprints</span>
+                  <ArrowRight size={12} />
                 </button>
               </div>
 
-              <ul className="divide-y divide-white/[0.05]">
-                {boardColumnCounts.map(({ column, count }) => {
-                  const style =
-                    CATEGORY_COLORS[column.colorKey] ?? CATEGORY_COLORS.cobalt;
-                  return (
-                    <li
-                      key={column.id}
-                      className="py-1.5 flex items-center justify-between text-xs"
-                    >
-                      <span className="flex items-center gap-2 text-slate-200 truncate">
+              {activeSprint && sprintStats ? (
+                <div className="space-y-2 pb-3 border-b border-white/[0.06]">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-slate-100 truncate">
+                        {activeSprint.name}
+                      </p>
+                      <p className="font-mono-tabular text-[11px] text-slate-400">
+                        {activeSprint.startDate} – {activeSprint.endDate} ·{' '}
                         <span
-                          className={`w-2 h-2 rounded-full shrink-0 ${style.swatchClass}`}
-                        />
-                        <span className="truncate">{column.name}</span>
-                      </span>
-                      <span className="font-mono-tabular text-slate-300 font-medium">
-                        {count}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          </div>
-        </section>
+                          className={
+                            activeSprint.status === 'active'
+                              ? 'text-emerald-300'
+                              : 'text-amber-300'
+                          }
+                        >
+                          {activeSprint.status}
+                        </span>
+                      </p>
+                    </div>
+                    <span className="font-mono-tabular text-xs font-semibold text-slate-200 shrink-0">
+                      {sprintStats.pct}%
+                    </span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-[#192338] overflow-hidden">
+                    <div
+                      className="h-full bg-blue-500 transition-all"
+                      style={{ width: `${sprintStats.pct}%` }}
+                    />
+                  </div>
+                  <p className="font-mono-tabular text-[11px] text-slate-400">
+                    {sprintStats.doneTasks}/{sprintStats.totalTasks} tasks
+                    {sprintStats.totalPts > 0
+                      ? ` · ${sprintStats.donePts}/${sprintStats.totalPts} pts`
+                      : ''}
+                  </p>
+                </div>
+              ) : (
+                <div className="pb-3 border-b border-white/[0.06] text-xs text-slate-400">
+                  No active sprint. Plan a sprint to track milestone velocity.
+                </div>
+              )}
 
-        {/* Card 2: Tiny Experiments Today */}
-        <section className="rounded-xl bg-[#0D1320] border border-white/[0.08] p-4 flex flex-col justify-between gap-4">
-          <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <Compass size={14} className="text-emerald-400 shrink-0" />
-                <h2 className="font-display text-sm font-semibold text-slate-100 truncate">
-                  Tiny Experiments
-                </h2>
+              {/* Board Columns Distribution */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="inline-flex items-center gap-1.5 text-slate-400 font-medium">
+                    <Kanban size={12} />
+                    <span>Board Snapshot</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setWorkspaceMode('board')}
+                    className="text-blue-400 hover:text-blue-300 font-medium"
+                  >
+                    Open Board
+                  </button>
+                </div>
+
+                <ul className="divide-y divide-white/[0.05]">
+                  {boardColumnCounts.map(({ column, count }) => {
+                    const style =
+                      CATEGORY_COLORS[column.colorKey] ?? CATEGORY_COLORS.cobalt;
+                    return (
+                      <li
+                        key={column.id}
+                        className="py-1.5 flex items-center justify-between text-xs"
+                      >
+                        <span className="flex items-center gap-2 text-slate-200 truncate">
+                          <span
+                            className={`w-2 h-2 rounded-full shrink-0 ${style.swatchClass}`}
+                          />
+                          <span className="truncate">{column.name}</span>
+                        </span>
+                        <span className="font-mono-tabular text-slate-300 font-medium">
+                          {count}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
               </div>
-              <button
-                type="button"
-                onClick={() => setWorkspaceMode('experiments')}
-                className="inline-flex items-center gap-1 text-xs font-medium text-emerald-400 hover:text-emerald-300 shrink-0"
-              >
-                <span>Open Lab</span>
-                <ArrowRight size={12} />
-              </button>
             </div>
+          </section>
 
-            {activePacts.length === 0 ? (
-              <div className="py-3 text-xs text-slate-400 space-y-2 border-b border-white/[0.06]">
-                <p>No active Pacts right now.</p>
+          {/* Card 2: Tiny Experiments Today */}
+          <section className="rounded-xl bg-[#0D1320] border border-white/[0.08] p-4 flex flex-col justify-between gap-4">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Compass size={14} className="text-emerald-400 shrink-0" />
+                  <h2 className="font-display text-sm font-semibold text-slate-100 truncate">
+                    Tiny Experiments
+                  </h2>
+                </div>
                 <button
                   type="button"
                   onClick={() => setWorkspaceMode('experiments')}
-                  className="text-emerald-400 hover:text-emerald-300 font-medium"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-emerald-400 hover:text-emerald-300 shrink-0"
                 >
-                  Design a tiny Pact →
+                  <span>Open Lab</span>
+                  <ArrowRight size={12} />
                 </button>
               </div>
-            ) : (
-              <ul className="divide-y divide-white/[0.05] border-b border-white/[0.06]">
-                {activePacts.slice(0, 3).map((pact) => {
-                  const todayCi = pact.checkIns.find((c) => c.date === todayKey);
-                  return (
-                    <li
-                      key={pact.id}
-                      className="py-2 flex items-center justify-between gap-2"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <p
-                          className="text-xs font-medium text-slate-100 truncate"
-                          title={pact.statement}
-                        >
-                          {pact.action}
-                        </p>
-                        <p className="font-mono-tabular text-[11px] text-slate-400">
-                          {pact.checkIns.length}/{pact.targetDays} · {pact.kairosMode}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            checkInPact(pact.id, {
-                              date: todayKey,
-                              status: 'done',
-                            })
-                          }
-                          className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition-colors ${
-                            todayCi?.status === 'done'
-                              ? 'bg-emerald-500 text-slate-950'
-                              : 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300'
-                          }`}
-                        >
-                          <Check size={11} />
-                          <span>Done</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            checkInPact(pact.id, {
-                              date: todayKey,
-                              status: 'skipped-data',
-                            })
-                          }
-                          title="Skip as neutral observation"
-                          className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] transition-colors ${
-                            todayCi?.status === 'skipped-data'
-                              ? 'bg-slate-200 text-slate-950'
-                              : 'bg-white/[0.05] text-slate-400 hover:text-slate-100'
-                          }`}
-                        >
-                          <Eye size={11} />
-                          <span>Skip</span>
-                        </button>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
 
-            {/* Quick Field Note Capture */}
-            <form onSubmit={handleQuickNoteSubmit} className="space-y-2">
-              <div className="flex items-center gap-1.5">
-                <input
-                  type="text"
-                  maxLength={300}
-                  value={noteText}
-                  onChange={(e) => setNoteText(e.target.value)}
-                  placeholder="Capture quick field note..."
-                  className="flex-1 min-w-0 h-8 px-2.5 rounded-lg bg-[#090D16] border border-white/[0.1] text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-500"
-                />
-                <select
-                  aria-label="Field note energy"
-                  value={noteEnergy}
-                  onChange={(e) => setNoteEnergy(e.target.value as EnergyImpact)}
-                  className="h-8 px-2 rounded-lg bg-[#090D16] border border-white/[0.1] text-xs text-slate-200"
-                >
-                  <option value="fueled">Fueled</option>
-                  <option value="neutral">Neutral</option>
-                  <option value="drained">Drained</option>
-                </select>
-                <button
-                  type="submit"
-                  disabled={addingNote || !noteText.trim()}
-                  className="h-8 px-2.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-45 text-xs font-semibold text-white shrink-0"
-                >
-                  Log
-                </button>
-              </div>
-              {latestFieldNote && (
-                <p className="text-[11px] text-slate-400 truncate">
-                  Latest ({latestFieldNote.energyImpact}):{' '}
-                  <span className="text-slate-300">{latestFieldNote.text}</span>
-                </p>
-              )}
-            </form>
-          </div>
-        </section>
-
-        {/* Card 3: Music Vault Snapshot (2-Column internal split) */}
-        <section className="md:col-span-2 rounded-xl bg-[#0D1320] border border-white/[0.08] p-4 flex flex-col justify-between gap-4">
-          <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <Disc3 size={14} className="text-amber-400 shrink-0" />
-                <h2 className="font-display text-sm font-semibold text-slate-100 truncate">
-                  Music Vault
-                </h2>
-                {musicLibrary?.exists && (
-                  <span className="font-mono-tabular text-[11px] text-slate-400 hidden sm:inline">
-                    · {musicLibrary.albums.length} Albums ·{' '}
-                    {
-                      musicLibrary.artists.filter((a) => a.status === 'listened')
-                        .length
-                    }{' '}
-                    Listened ·{' '}
-                    {
-                      musicLibrary.artists.filter(
-                        (a) => a.status === 'to-listen'
-                      ).length
-                    }{' '}
-                    To Listen
-                  </span>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={() => setWorkspaceMode('music')}
-                className="inline-flex items-center gap-1 text-xs font-medium text-blue-400 hover:text-blue-300 shrink-0"
-              >
-                <span>Open Music</span>
-                <ArrowRight size={12} />
-              </button>
-            </div>
-
-            {musicLoading ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="h-16 rounded bg-[#141C2B] animate-pulse" />
-                <div className="h-16 rounded bg-[#141C2B] animate-pulse" />
-              </div>
-            ) : !musicLibrary || !musicLibrary.exists ? (
-              <div className="py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
-                <p>
-                  Obsidian Music folder is not connected on this host yet.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setWorkspaceMode('music')}
-                  className="text-blue-400 hover:text-blue-300 font-medium"
-                >
-                  Configure Music Vault →
-                </button>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-1 border-t border-white/[0.06]">
-                <div className="space-y-1.5">
-                  <p className="text-[11px] font-medium text-slate-400">
-                    Up Next (To Listen)
-                  </p>
-                  {toListenArtists.length === 0 ? (
-                    <p className="text-xs text-slate-500">
-                      No artists queued in To Listen.
-                    </p>
-                  ) : (
-                    <ul className="divide-y divide-white/[0.05]">
-                      {toListenArtists.map((artist) => (
-                        <li
-                          key={artist.id}
-                          className="py-1.5 flex items-center justify-between gap-2 text-xs"
-                        >
-                          <span className="text-slate-100 truncate">
-                            {artist.name}
-                          </span>
+              {activePacts.length === 0 ? (
+                <div className="py-3 text-xs text-slate-400 space-y-2 border-b border-white/[0.06]">
+                  <p>No active Pacts right now.</p>
+                  <button
+                    type="button"
+                    onClick={() => setWorkspaceMode('experiments')}
+                    className="text-emerald-400 hover:text-emerald-300 font-medium"
+                  >
+                    Design a tiny Pact →
+                  </button>
+                </div>
+              ) : (
+                <ul className="divide-y divide-white/[0.05] border-b border-white/[0.06]">
+                  {activePacts.slice(0, 3).map((pact) => {
+                    const todayCi = pact.checkIns.find((c) => c.date === todayKey);
+                    return (
+                      <li
+                        key={pact.id}
+                        className="py-2 flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p
+                            className="text-xs font-medium text-slate-100 truncate"
+                            title={pact.statement}
+                          >
+                            {pact.action}
+                          </p>
+                          <p className="font-mono-tabular text-[11px] text-slate-400">
+                            {pact.checkIns.length}/{pact.targetDays} · {pact.kairosMode}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
                           <button
                             type="button"
                             onClick={() =>
-                              onOpenNewEvent({
+                              checkInPact(pact.id, {
                                 date: todayKey,
-                                startMinutes: 1200,
-                                endMinutes: 1260,
-                                title: `Listen: ${artist.name}`,
-                                description: 'Obsidian Music discovery session',
+                                status: 'done',
                               })
                             }
-                            className="inline-flex items-center gap-1 text-[11px] text-blue-400 hover:text-blue-300 shrink-0"
+                            className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition-colors ${
+                              todayCi?.status === 'done'
+                                ? 'bg-emerald-500 text-slate-950'
+                                : 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300'
+                            }`}
                           >
-                            <CalendarPlus size={11} />
-                            <span>Today</span>
+                            <Check size={11} />
+                            <span>Done</span>
                           </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              checkInPact(pact.id, {
+                                date: todayKey,
+                                status: 'skipped-data',
+                              })
+                            }
+                            title="Skip as neutral observation"
+                            className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] transition-colors ${
+                              todayCi?.status === 'skipped-data'
+                                ? 'bg-slate-200 text-slate-950'
+                                : 'bg-white/[0.05] text-slate-400 hover:text-slate-100'
+                            }`}
+                          >
+                            <Eye size={11} />
+                            <span>Skip</span>
+                          </button>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
 
-                <div className="space-y-1.5">
-                  <p className="text-[11px] font-medium text-slate-400">
-                    Top Rated Albums
-                  </p>
-                  {recentRatedAlbums.length === 0 ? (
-                    <p className="text-xs text-slate-500">
-                      No albums logged yet.
-                    </p>
-                  ) : (
-                    <ul className="divide-y divide-white/[0.05]">
-                      {recentRatedAlbums.map((album) => (
-                        <li
-                          key={album.id}
-                          className="py-1.5 flex items-center justify-between gap-2.5 text-xs"
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            {album.coverUrl ? (
-                              <img
-                                src={album.coverUrl}
-                                alt={`${album.title} cover`}
-                                className="w-8 h-8 rounded object-cover border border-white/[0.12] shrink-0 bg-[#090D16]"
-                              />
-                            ) : (
-                              <div className="w-8 h-8 rounded border border-white/[0.08] bg-[#090D16] flex items-center justify-center text-slate-600 shrink-0">
-                                <Disc3 size={13} />
-                              </div>
-                            )}
-                            <div className="min-w-0">
-                              <p className="text-slate-100 truncate">
-                                {album.title}
-                              </p>
-                              <p className="text-[11px] text-slate-400 truncate">
-                                {album.artistName || 'Unknown artist'}
-                              </p>
-                            </div>
-                          </div>
-                          <span className="font-mono-tabular text-xs font-semibold text-emerald-300 shrink-0">
-                            {album.rating !== undefined
-                              ? `${album.rating}/10`
-                              : '—'}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
+              {/* Quick Field Note Capture */}
+              <form onSubmit={handleQuickNoteSubmit} className="space-y-2">
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    maxLength={300}
+                    value={noteText}
+                    onChange={(e) => setNoteText(e.target.value)}
+                    placeholder="Capture quick field note..."
+                    className="flex-1 min-w-0 h-8 px-2.5 rounded-lg bg-[#090D16] border border-white/[0.1] text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-500"
+                  />
+                  <select
+                    aria-label="Field note energy"
+                    value={noteEnergy}
+                    onChange={(e) => setNoteEnergy(e.target.value as EnergyImpact)}
+                    className="h-8 px-2 rounded-lg bg-[#090D16] border border-white/[0.1] text-xs text-slate-200"
+                  >
+                    <option value="fueled">Fueled</option>
+                    <option value="neutral">Neutral</option>
+                    <option value="drained">Drained</option>
+                  </select>
+                  <button
+                    type="submit"
+                    disabled={addingNote || !noteText.trim()}
+                    className="h-8 px-2.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-45 text-xs font-semibold text-white shrink-0"
+                  >
+                    Log
+                  </button>
                 </div>
-              </div>
-            )}
+                {latestFieldNote && (
+                  <p className="text-[11px] text-slate-400 truncate">
+                    Latest ({latestFieldNote.energyImpact}):{' '}
+                    <span className="text-slate-300">{latestFieldNote.text}</span>
+                  </p>
+                )}
+              </form>
+            </div>
+          </section>
+        </div>
+      ) : (
+        /* Hobby Mode: Expanded Music Vault Showcase */
+        <section className="rounded-xl bg-[#0D1320] border border-white/[0.08] p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Disc3 size={16} className="text-amber-400 shrink-0" />
+              <h2 className="font-display text-sm font-semibold text-slate-100 truncate">
+                Expanded Music Vault
+              </h2>
+              {musicLibrary?.exists && (
+                <span className="font-mono-tabular text-[11px] text-slate-400 hidden sm:inline">
+                  · {musicLibrary.albums.length} Albums · {listenedArtistCount} Listened ·{' '}
+                  {toListenCount} To Listen
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setWorkspaceMode('music')}
+              className="inline-flex items-center gap-1 text-xs font-medium text-blue-400 hover:text-blue-300 shrink-0 whitespace-nowrap"
+            >
+              <span>Open Music Vault</span>
+              <ArrowRight size={12} />
+            </button>
           </div>
+
+          {musicLoading ? (
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 pt-2 border-t border-white/[0.06]">
+              <div className="h-32 rounded bg-[#141C2B] animate-pulse" />
+              <div className="h-32 rounded bg-[#141C2B] animate-pulse" />
+              <div className="h-32 rounded bg-[#141C2B] animate-pulse" />
+            </div>
+          ) : !musicLibrary || !musicLibrary.exists ? (
+            <div className="py-6 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] text-xs text-slate-400">
+              <p>
+                Obsidian Music folder is not connected on this host yet. Connect it to browse albums, cover artwork, and listening queues here.
+              </p>
+              <button
+                type="button"
+                onClick={() => setWorkspaceMode('music')}
+                className="text-blue-400 hover:text-blue-300 font-medium whitespace-nowrap"
+              >
+                Configure Music Vault →
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 pt-3 border-t border-white/[0.06]">
+              {/* Column 1: Up Next (To Listen Queue) */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-medium text-slate-300">
+                    Up Next (To Listen)
+                  </span>
+                  <span className="font-mono-tabular text-[11px] text-slate-500">
+                    {toListenCount}
+                  </span>
+                </div>
+                {toListenArtists.length === 0 ? (
+                  <p className="text-xs text-slate-500 py-2">
+                    No artists queued in To Listen.
+                  </p>
+                ) : (
+                  <ul className="divide-y divide-white/[0.05]">
+                    {toListenArtists.map((artist) => (
+                      <li
+                        key={artist.id}
+                        className="py-2 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <span className="text-slate-100 truncate">
+                          {artist.name}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onOpenNewEvent({
+                              date: todayKey,
+                              startMinutes: 1200,
+                              endMinutes: 1260,
+                              title: `Listen: ${artist.name}`,
+                              description: 'Obsidian Music discovery session',
+                            })
+                          }
+                          className="inline-flex items-center gap-1 text-[11px] text-blue-400 hover:text-blue-300 shrink-0 whitespace-nowrap"
+                        >
+                          <CalendarPlus size={11} />
+                          <span>Schedule Today</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              {/* Column 2: Top Rated Albums */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-medium text-slate-300">
+                    Top Rated Albums
+                  </span>
+                  <span className="font-mono-tabular text-[11px] text-slate-500">
+                    {musicLibrary.albums.filter((a) => a.rating !== undefined).length} rated
+                  </span>
+                </div>
+                {recentRatedAlbums.length === 0 ? (
+                  <p className="text-xs text-slate-500 py-2">
+                    No albums logged yet.
+                  </p>
+                ) : (
+                  <ul className="divide-y divide-white/[0.05]">
+                    {recentRatedAlbums.map((album) => (
+                      <li
+                        key={album.id}
+                        className="py-2 flex items-center justify-between gap-2.5 text-xs"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          {album.coverUrl ? (
+                            <img
+                              src={album.coverUrl}
+                              alt={`${album.title} cover`}
+                              className="w-9 h-9 rounded object-cover border border-white/[0.12] shrink-0 bg-[#090D16]"
+                            />
+                          ) : (
+                            <div className="w-9 h-9 rounded border border-white/[0.08] bg-[#090D16] flex items-center justify-center text-slate-600 shrink-0">
+                              <Disc3 size={14} />
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <p className="text-slate-100 truncate font-medium">
+                              {album.title}
+                            </p>
+                            <p className="text-[11px] text-slate-400 truncate">
+                              {album.artistName || 'Unknown artist'}
+                            </p>
+                          </div>
+                        </div>
+                        <span className="font-mono-tabular text-xs font-semibold text-emerald-300 shrink-0">
+                          {album.rating !== undefined ? `${album.rating}/10` : '—'}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              {/* Column 3: Recently Logged & Releases */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-medium text-slate-300">
+                    Recent Vault Additions
+                  </span>
+                  <span className="font-mono-tabular text-[11px] text-slate-500">
+                    {musicLibrary.albums.length} total
+                  </span>
+                </div>
+                {recentCatalogAlbums.length === 0 ? (
+                  <p className="text-xs text-slate-500 py-2">
+                    No albums in vault yet.
+                  </p>
+                ) : (
+                  <ul className="divide-y divide-white/[0.05]">
+                    {recentCatalogAlbums.map((album) => (
+                      <li
+                        key={album.id}
+                        className="py-2 flex items-center justify-between gap-2.5 text-xs"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          {album.coverUrl ? (
+                            <img
+                              src={album.coverUrl}
+                              alt={`${album.title} cover`}
+                              className="w-9 h-9 rounded object-cover border border-white/[0.12] shrink-0 bg-[#090D16]"
+                            />
+                          ) : (
+                            <div className="w-9 h-9 rounded border border-white/[0.08] bg-[#090D16] flex items-center justify-center text-slate-600 shrink-0">
+                              <Disc3 size={14} />
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <p className="text-slate-100 truncate font-medium">
+                              {album.title}
+                            </p>
+                            <p className="text-[11px] text-slate-400 truncate">
+                              {album.artistName || 'Unknown artist'}
+                            </p>
+                          </div>
+                        </div>
+                        <span className="font-mono-tabular text-[11px] text-slate-400 shrink-0">
+                          {album.date || 'Saved'}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+          )}
         </section>
-      </div>
+      )}
     </div>
   );
 }

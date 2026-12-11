@@ -14,6 +14,7 @@ import { useCalendar } from '../context/CalendarContext';
 import type { TaskItem, TaskPriority } from '../types/calendar';
 import { CATEGORY_COLORS } from '../utils/categoryColors';
 import { addDays, formatMinutes, getTodayKey } from '../utils/dateUtils';
+import { isTaskInAppMode } from '../utils/taskMode';
 
 interface TasksViewProps {
   onOpenTaskModal: (task?: TaskItem) => void;
@@ -49,6 +50,7 @@ export function TasksView({
   onScheduleTask,
 }: TasksViewProps) {
   const {
+    appMode,
     tasks,
     events,
     categories,
@@ -102,13 +104,18 @@ export function TasksView({
     return map;
   }, [events]);
 
+  const modeTasks = useMemo(
+    () => tasks.filter((t) => isTaskInAppMode(t, appMode)),
+    [tasks, appMode]
+  );
+
   const allLabels = useMemo(() => {
     const set = new Set<string>();
-    for (const t of tasks) {
+    for (const t of modeTasks) {
       for (const l of t.labels) set.add(l);
     }
     return Array.from(set).sort();
-  }, [tasks]);
+  }, [modeTasks]);
 
   const counts = useMemo(() => {
     let open = 0;
@@ -118,7 +125,7 @@ export function TasksView({
     let high = 0;
     let completed = 0;
 
-    for (const t of tasks) {
+    for (const t of modeTasks) {
       if (!visibleCategoryIds.has(t.categoryId)) continue;
       if (t.completed) {
         completed += 1;
@@ -132,11 +139,11 @@ export function TasksView({
     }
 
     return { open, today, upcoming, unscheduled, high, completed };
-  }, [tasks, visibleCategoryIds, todayKey, nextWeekKey, eventsByTaskId]);
+  }, [modeTasks, visibleCategoryIds, todayKey, nextWeekKey, eventsByTaskId]);
 
   const filteredTasks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const list = tasks.filter((t) => {
+    const list = modeTasks.filter((t) => {
       if (!visibleCategoryIds.has(t.categoryId)) return false;
 
       if (filter === 'completed' && !t.completed) return false;
@@ -195,7 +202,7 @@ export function TasksView({
       return b.createdAt.localeCompare(a.createdAt);
     });
   }, [
-    tasks,
+    modeTasks,
     visibleCategoryIds,
     filter,
     todayKey,
@@ -215,6 +222,7 @@ export function TasksView({
       const est = quickEstimate ? Number(quickEstimate) : undefined;
       await createTask({
         title: trimmed,
+        mode: appMode,
         priority: quickPriority,
         dueDate: quickDueDate || (filter === 'today' ? todayKey : null),
         categoryId: quickCategory || categories[0]?.id,
@@ -259,7 +267,11 @@ export function TasksView({
               type="text"
               value={quickTitle}
               onChange={(e) => setQuickTitle(e.target.value)}
-              placeholder="Add a task... (Press Enter to save)"
+              placeholder={
+                appMode === 'hobby'
+                  ? 'Add a hobby task... (Press Enter to save)'
+                  : 'Add a work task... (Press Enter to save)'
+              }
               maxLength={180}
               className="w-full h-10 pl-9 pr-3 rounded-lg bg-[#141C2B] border border-white/[0.1] text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500/40"
             />
@@ -317,7 +329,7 @@ export function TasksView({
             disabled={isAdding || !quickTitle.trim()}
             className="h-10 px-4 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
           >
-            Add Task
+            {appMode === 'hobby' ? 'Add Hobby Task' : 'Add Task'}
           </button>
         </form>
       </div>
@@ -392,13 +404,15 @@ export function TasksView({
             <div className="py-16 px-6 rounded-xl border border-dashed border-white/[0.08] bg-[#0C121E] text-center space-y-3">
               <p className="font-display text-sm font-medium text-slate-200">
                 {searchQuery.trim()
-                  ? `No tasks match "${searchQuery.trim()}".`
+                  ? `No ${appMode === 'hobby' ? 'hobby ' : ''}tasks match "${searchQuery.trim()}".`
                   : filter === 'completed'
-                    ? 'No completed tasks yet.'
-                    : 'Your task list is clear.'}
+                    ? `No completed ${appMode === 'hobby' ? 'hobby ' : ''}tasks yet.`
+                    : appMode === 'hobby'
+                      ? 'Your hobby task list is clear.'
+                      : 'Your task list is clear.'}
               </p>
               <p className="text-xs text-slate-500 max-w-md mx-auto">
-                Add a task in the quick bar above or open the detailed editor to attach subtasks, priorities, and calendar time blocks.
+                Add a {appMode === 'hobby' ? 'hobby ' : ''}task in the quick bar above or open the detailed editor to attach subtasks, priorities, and calendar time blocks.
               </p>
               <button
                 type="button"
@@ -406,7 +420,9 @@ export function TasksView({
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 transition-colors"
               >
                 <Plus size={14} />
-                <span>Create Detailed Task</span>
+                <span>
+                  {appMode === 'hobby' ? 'Create Hobby Task' : 'Create Detailed Task'}
+                </span>
               </button>
             </div>
           ) : (
@@ -497,15 +513,17 @@ export function TasksView({
                               </span>
                             </>
                           )}
-                          {task.storyPoints !== undefined && task.storyPoints > 0 && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span className="font-mono-tabular">
-                                {task.storyPoints} pts
-                              </span>
-                            </>
-                          )}
-                          {sprint && (
+                          {appMode === 'work' &&
+                            task.storyPoints !== undefined &&
+                            task.storyPoints > 0 && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-mono-tabular">
+                                  {task.storyPoints} pts
+                                </span>
+                              </>
+                            )}
+                          {appMode === 'work' && sprint && (
                             <>
                               <span aria-hidden="true">·</span>
                               <span className="text-slate-300">{sprint.name}</span>

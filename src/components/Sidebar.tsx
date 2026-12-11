@@ -27,6 +27,7 @@ import {
   getTodayKey,
 } from '../utils/dateUtils';
 import { expandEventsForRange } from '../utils/recurrence';
+import { isTaskInAppMode } from '../utils/taskMode';
 
 interface SidebarProps {
   onOpenNewEvent: (preset?: { date?: string }) => void;
@@ -44,6 +45,7 @@ export function Sidebar({
   onSelectTask,
 }: SidebarProps) {
   const {
+    appMode,
     events,
     tasks,
     categories,
@@ -90,12 +92,17 @@ export function Sidebar({
       }
     }
     for (const t of tasks) {
-      if (!t.completed && t.dueDate && visibleCategoryIds.has(t.categoryId)) {
+      if (
+        !t.completed &&
+        t.dueDate &&
+        visibleCategoryIds.has(t.categoryId) &&
+        isTaskInAppMode(t, appMode)
+      ) {
         set.add(t.dueDate);
       }
     }
     return set;
-  }, [events, tasks, miniDays, miniMonthAnchor, visibleCategoryIds]);
+  }, [events, tasks, appMode, miniDays, miniMonthAnchor, visibleCategoryIds]);
 
   const selectedDayEvents = useMemo(() => {
     const dayEvents = expandEventsForRange(events, anchorDate, anchorDate);
@@ -113,9 +120,14 @@ export function Sidebar({
 
   const openPriorityTasks = useMemo(() => {
     return tasks
-      .filter((t) => !t.completed && visibleCategoryIds.has(t.categoryId))
+      .filter(
+        (t) =>
+          !t.completed &&
+          visibleCategoryIds.has(t.categoryId) &&
+          isTaskInAppMode(t, appMode)
+      )
       .slice(0, 5);
-  }, [tasks, visibleCategoryIds]);
+  }, [tasks, visibleCategoryIds, appMode]);
 
   const activePacts = useMemo(
     () => pacts.filter((p) => p.status === 'active').slice(0, 3),
@@ -385,7 +397,7 @@ export function Sidebar({
         <div>
           <div className="flex items-center justify-between mb-2">
             <h2 className="font-display text-xs font-semibold text-slate-300 tracking-wide">
-              Open Tasks
+              {appMode === 'hobby' ? 'Hobby Tasks' : 'Open Tasks'}
             </h2>
             <button
               type="button"
@@ -397,7 +409,11 @@ export function Sidebar({
           </div>
 
           {openPriorityTasks.length === 0 ? (
-            <p className="text-xs text-slate-500">All tasks completed.</p>
+            <p className="text-xs text-slate-500">
+              {appMode === 'hobby'
+                ? 'All hobby tasks completed.'
+                : 'All tasks completed.'}
+            </p>
           ) : (
             <ul className="space-y-1">
               {openPriorityTasks.map((t) => (
@@ -426,13 +442,15 @@ export function Sidebar({
           )}
         </div>
 
-        <div className="h-px bg-white/[0.07]" />
+        {appMode === 'work' && (
+          <>
+            <div className="h-px bg-white/[0.07]" />
 
-        {/* Tiny Experiments Companion */}
-        <div className="space-y-2.5">
-          <div className="flex items-center justify-between">
-            <h2 className="font-display text-xs font-semibold text-slate-300 tracking-wide flex items-center gap-1.5">
-              <Compass size={13} className="text-emerald-400" />
+            {/* Tiny Experiments Companion */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h2 className="font-display text-xs font-semibold text-slate-300 tracking-wide flex items-center gap-1.5">
+                  <Compass size={13} className="text-emerald-400" />
               <span>Tiny Experiments</span>
             </h2>
             <button
@@ -541,6 +559,8 @@ export function Sidebar({
             </div>
           </form>
         </div>
+          </>
+        )}
       </div>
 
       {/* Sidebar Footer Utility Controls */}

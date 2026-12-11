@@ -29,6 +29,24 @@
     background-color: var(--theme-canvas);
     color: #f8fafc;
   }
+
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']),
+  a[href],
+  summary,
+  select:not(:disabled),
+  input[type='checkbox']:not(:disabled),
+  input[type='radio']:not(:disabled),
+  label:has(> input[type='checkbox']:not(:disabled)),
+  label:has(> input[type='radio']:not(:disabled)) {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  select:disabled,
+  [aria-disabled='true'] {
+    cursor: not-allowed;
+  }
 }
 
 .font-display {
@@ -175,6 +193,69 @@
 
 [data-theme]:not([data-theme="midnight-blue"]) .bg-blue-600\/30 {
   background-color: color-mix(in srgb, var(--theme-accent) 30%, transparent);
+}
+
+/* 3D Cube Top Bar Mode Rotation (incoming face rotates down from above) */
+.tempo-cube-stage {
+  perspective: 900px;
+  perspective-origin: 50% 50%;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.tempo-cube-stage::-webkit-scrollbar {
+  display: none;
+}
+
+.tempo-cube-enter-above {
+  transform-origin: 50% 50% -22px;
+  backface-visibility: hidden;
+  animation: tempoCubeEnterFromAbove 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.tempo-cube-exit-down {
+  transform-origin: 50% 50% -22px;
+  backface-visibility: hidden;
+  animation: tempoCubeExitDown 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes tempoCubeEnterFromAbove {
+  0% {
+    opacity: 0.15;
+    transform: rotateX(88deg);
+  }
+  100% {
+    opacity: 1;
+    transform: rotateX(0deg);
+  }
+}
+
+@keyframes tempoCubeExitDown {
+  0% {
+    opacity: 1;
+    transform: rotateX(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: rotateX(-88deg);
+  }
+}
+
+.tempo-brand-sub-flip {
+  transform-origin: 50% 50%;
+  backface-visibility: hidden;
+  animation: tempoBrandSubFlip 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes tempoBrandSubFlip {
+  0% {
+    opacity: 0.25;
+    transform: rotateX(80deg) translateY(-3px);
+  }
+  100% {
+    opacity: 1;
+    transform: rotateX(0deg) translateY(0);
+  }
 }
 
 /* Electron frameless titlebar drag regions */

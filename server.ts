@@ -7,6 +7,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type {
+  AppMode,
   AppSettings,
   AppThemeId,
   CalendarCategory,
@@ -25,6 +26,7 @@ import type {
   SprintStatus,
   SubtaskItem,
   TaskItem,
+  TaskModeTag,
   TaskPriority,
 } from './src/types/calendar.ts';
 import {
@@ -100,6 +102,8 @@ const VALID_EXPERIMENTS_VISUAL_MODES: ReadonlySet<ExperimentsVisualMode> = new S
   'both',
   'none',
 ]);
+
+const VALID_APP_MODES: ReadonlySet<AppMode> = new Set(['work', 'hobby']);
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -481,6 +485,13 @@ function validateTaskPayload(
       ? (body.priority as TaskPriority)
       : existing?.priority ?? 'medium';
 
+  const mode: TaskModeTag =
+    typeof body.mode === 'string' && VALID_APP_MODES.has(body.mode as AppMode)
+      ? (body.mode as TaskModeTag)
+      : existing?.mode === 'hobby'
+        ? 'hobby'
+        : 'work';
+
   let dueDate = existing?.dueDate;
   if (body.dueDate !== undefined) {
     if (body.dueDate === null || body.dueDate === '') {
@@ -564,6 +575,7 @@ function validateTaskPayload(
     title,
     description,
     completed,
+    mode,
     columnId,
     order,
     priority,
@@ -620,7 +632,12 @@ class LocalCalendarStore {
         Array.isArray(parsed.kanbanColumns) && parsed.kanbanColumns.length > 0
           ? parsed.kanbanColumns
           : DEFAULT_KANBAN_COLUMNS.map((c) => ({ ...c }));
-      const tasks = Array.isArray(parsed.tasks) ? parsed.tasks : [];
+      const tasks = Array.isArray(parsed.tasks)
+        ? parsed.tasks.map((t) => ({
+            ...t,
+            mode: t?.mode === 'hobby' ? ('hobby' as const) : ('work' as const),
+          }))
+        : [];
       const sprints = Array.isArray(parsed.sprints) ? parsed.sprints : [];
 
       const pacts = Array.isArray(parsed.pacts) ? parsed.pacts : [];
@@ -730,6 +747,8 @@ class LocalCalendarStore {
 function createDefaultSettings(): AppSettings {
   return {
     themeId: 'midnight-blue',
+    hobbyThemeId: 'lavender-dusk',
+    appMode: 'work',
     sidebarDefaultOpen: false,
     use24h: false,
     showEarlyHours: false,
@@ -749,6 +768,15 @@ function sanitizeSettings(raw: unknown, fallback?: AppSettings): AppSettings {
     typeof obj.themeId === 'string' && VALID_THEME_IDS.has(obj.themeId as AppThemeId)
       ? (obj.themeId as AppThemeId)
       : base.themeId;
+  const hobbyThemeId =
+    typeof obj.hobbyThemeId === 'string' &&
+    VALID_THEME_IDS.has(obj.hobbyThemeId as AppThemeId)
+      ? (obj.hobbyThemeId as AppThemeId)
+      : base.hobbyThemeId;
+  const appMode =
+    typeof obj.appMode === 'string' && VALID_APP_MODES.has(obj.appMode as AppMode)
+      ? (obj.appMode as AppMode)
+      : base.appMode;
   const sidebarDefaultOpen =
     typeof obj.sidebarDefaultOpen === 'boolean'
       ? obj.sidebarDefaultOpen
@@ -780,6 +808,8 @@ function sanitizeSettings(raw: unknown, fallback?: AppSettings): AppSettings {
 
   return {
     themeId,
+    hobbyThemeId,
+    appMode,
     sidebarDefaultOpen,
     use24h,
     showEarlyHours,

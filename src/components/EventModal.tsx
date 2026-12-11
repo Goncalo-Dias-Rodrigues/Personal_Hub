@@ -13,6 +13,7 @@ import {
   minutesToTimeInput,
   timeInputToMinutes,
 } from '../utils/dateUtils';
+import { isTaskInAppMode } from '../utils/taskMode';
 
 export interface EventModalState {
   mode: 'create' | 'edit';
@@ -40,6 +41,7 @@ export function EventModal({
   onOpenLinkedTask,
 }: EventModalProps) {
   const {
+    appMode,
     categories,
     tasks,
     pacts,
@@ -263,6 +265,7 @@ export function EventModal({
     try {
       const created = await createTask({
         title: cleanTitle,
+        mode: appMode,
         description: description.trim(),
         categoryId: categoryId || categories[0]?.id,
         dueDate: date || null,
@@ -581,7 +584,7 @@ export function EventModal({
                 >
                   <option value="">No linked task</option>
                   {tasks
-                    .filter((t) => !t.completed)
+                    .filter((t) => !t.completed && isTaskInAppMode(t, appMode))
                     .map((t) => (
                       <option key={t.id} value={t.id}>
                         {t.title}

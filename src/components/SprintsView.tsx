@@ -14,6 +14,7 @@ import { useCalendar } from '../context/CalendarContext';
 import type { Sprint, TaskItem } from '../types/calendar';
 import { CATEGORY_COLORS } from '../utils/categoryColors';
 import { addDays, getTodayKey } from '../utils/dateUtils';
+import { isTaskInAppMode } from '../utils/taskMode';
 
 interface SprintsViewProps {
   onOpenTaskModal: (task?: TaskItem, presetSprintId?: string) => void;
@@ -66,8 +67,13 @@ export function SprintsView({
 
   const q = searchQuery.trim().toLowerCase();
 
+  const workTasks = useMemo(
+    () => tasks.filter((t) => isTaskInAppMode(t, 'work')),
+    [tasks]
+  );
+
   const backlogTasks = useMemo(() => {
-    return tasks.filter((t) => {
+    return workTasks.filter((t) => {
       if (t.sprintId) return false;
       if (!q) return true;
       return (
@@ -75,11 +81,11 @@ export function SprintsView({
         t.labels.some((l) => l.toLowerCase().includes(q))
       );
     });
-  }, [tasks, q]);
+  }, [workTasks, q]);
 
   const sprintTasks = useMemo(() => {
     if (!activeSelection) return [];
-    return tasks.filter((t) => {
+    return workTasks.filter((t) => {
       if (t.sprintId !== activeSelection.id) return false;
       if (!q) return true;
       return (
@@ -87,10 +93,10 @@ export function SprintsView({
         t.labels.some((l) => l.toLowerCase().includes(q))
       );
     });
-  }, [tasks, activeSelection, q]);
+  }, [workTasks, activeSelection, q]);
 
   function getSprintMetrics(sprint: Sprint) {
-    const list = tasks.filter((t) => t.sprintId === sprint.id);
+    const list = workTasks.filter((t) => t.sprintId === sprint.id);
     const done = list.filter((t) => t.completed);
     const totalPoints = list.reduce((sum, t) => sum + (t.storyPoints ?? 0), 0);
     const donePoints = done.reduce((sum, t) => sum + (t.storyPoints ?? 0), 0);

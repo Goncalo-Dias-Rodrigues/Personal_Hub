@@ -9,6 +9,7 @@ import {
   getTodayKey,
 } from '../utils/dateUtils';
 import { expandEventsForRange } from '../utils/recurrence';
+import { isTaskInAppMode } from '../utils/taskMode';
 
 interface MonthViewProps {
   onCreateOnDate: (dateKey: string) => void;
@@ -24,6 +25,7 @@ export function MonthView({
   onSelectTask,
 }: MonthViewProps) {
   const {
+    appMode,
     events,
     tasks,
     categories,
@@ -85,6 +87,7 @@ export function MonthView({
     if (!showDueTasksOnCalendar) return map;
     const q = searchQuery.trim().toLowerCase();
     for (const t of tasks) {
+      if (!isTaskInAppMode(t, appMode)) continue;
       if (!t.dueDate || t.dueDate < rangeStart || t.dueDate > rangeEnd) continue;
       if (!visibleCategoryIds.has(t.categoryId)) continue;
       if (q && !t.title.toLowerCase().includes(q)) continue;
@@ -95,6 +98,7 @@ export function MonthView({
     return map;
   }, [
     tasks,
+    appMode,
     showDueTasksOnCalendar,
     rangeStart,
     rangeEnd,
@@ -140,7 +144,7 @@ export function MonthView({
               key={cell.dateKey}
               onClick={() => setAnchorDate(cell.dateKey)}
               onDoubleClick={() => onCreateOnDate(cell.dateKey)}
-              className={`group border-r border-b border-white/[0.06] [&:nth-child(7n)]:border-r-0 p-2 flex flex-col min-h-0 transition-colors ${
+              className={`group cursor-pointer border-r border-b border-white/[0.06] [&:nth-child(7n)]:border-r-0 p-2 flex flex-col min-h-0 transition-colors ${
                 cell.inMonth ? 'bg-[#090D16]' : 'bg-[#070A12]'
               } ${isSelected ? 'ring-1 ring-inset ring-blue-500/50 bg-blue-500/[0.03]' : ''}`}
             >

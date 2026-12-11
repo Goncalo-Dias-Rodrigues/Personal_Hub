@@ -24,10 +24,16 @@ import type { TaskModalState } from './components/TaskModal';
 import { TasksView } from './components/TasksView';
 import { TimeGridView } from './components/TimeGridView';
 import { CalendarProvider, useCalendar } from './context/CalendarContext';
+import {
+  WORK_MODE_TABS,
+  HOBBY_MODE_TABS,
+  isWorkspaceTabAllowedInMode,
+} from './utils/taskMode';
 import type {
   CalendarCategory,
   RecurrenceFrequency,
   TaskItem,
+  TaskModeTag,
 } from './types/calendar';
 import { getTodayKey } from './utils/dateUtils';
 import type { PastelThemeId } from './utils/themes';
@@ -41,6 +47,7 @@ function CalendarWorkspace() {
     isLoading,
     error,
     reload,
+    appMode,
     workspaceMode,
     setWorkspaceMode,
     viewMode,
@@ -79,6 +86,13 @@ function CalendarWorkspace() {
   const handleSelectTheme = useCallback(
     (nextTheme: PastelThemeId) => {
       void updateSettings({ themeId: nextTheme });
+    },
+    [updateSettings]
+  );
+
+  const handleSelectHobbyTheme = useCallback(
+    (nextTheme: PastelThemeId) => {
+      void updateSettings({ hobbyThemeId: nextTheme });
     },
     [updateSettings]
   );
@@ -126,6 +140,7 @@ function CalendarWorkspace() {
         description?: string;
         labels?: string[];
         linkedPactId?: string;
+        initialMode?: TaskModeTag;
       }
     ) => {
       if (task) {
@@ -133,6 +148,7 @@ function CalendarWorkspace() {
       } else {
         setTaskModal({
           mode: 'create',
+          initialMode: opts?.initialMode ?? appMode,
           initialColumnId: opts?.columnId,
           initialSprintId: opts?.sprintId,
           initialTitle: opts?.title,
@@ -142,7 +158,7 @@ function CalendarWorkspace() {
         });
       }
     },
-    []
+    [appMode]
   );
 
   const handleSelectEvent = useCallback(
@@ -188,39 +204,31 @@ function CalendarWorkspace() {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
 
       const key = e.key.toLowerCase();
+      const modeTabList = appMode === 'hobby' ? HOBBY_MODE_TABS : WORK_MODE_TABS;
       if (key === '0' || key === 'h') {
         e.preventDefault();
         setWorkspaceMode('dashboard');
-      } else if (key === '1') {
-        e.preventDefault();
-        setWorkspaceMode('calendar');
-      } else if (key === '2') {
-        e.preventDefault();
-        setWorkspaceMode('tasks');
-      } else if (key === '3') {
-        e.preventDefault();
-        setWorkspaceMode('board');
-      } else if (key === '4') {
-        e.preventDefault();
-        setWorkspaceMode('sprints');
-      } else if (key === '5') {
-        e.preventDefault();
-        setWorkspaceMode('music');
-      } else if (key === '6') {
-        e.preventDefault();
-        setWorkspaceMode('experiments');
+      } else if (/^[1-6]$/.test(key)) {
+        const targetTab = modeTabList[Number(key) - 1];
+        if (targetTab) {
+          e.preventDefault();
+          setWorkspaceMode(targetTab);
+        }
       } else if (key === 'n') {
         e.preventDefault();
         if (workspaceMode === 'dashboard') {
           openNewEvent({ date: getTodayKey() });
         } else if (workspaceMode === 'calendar') {
           openNewEvent();
-        } else if (workspaceMode === 'music') {
+        } else if (workspaceMode === 'music' && isWorkspaceTabAllowedInMode('music', appMode)) {
           setCreateAlbumSignal((c) => c + 1);
-        } else if (workspaceMode === 'experiments') {
+        } else if (
+          workspaceMode === 'experiments' &&
+          isWorkspaceTabAllowedInMode('experiments', appMode)
+        ) {
           setCreatePactSignal((c) => c + 1);
         } else {
-          openTaskEditor();
+          openTaskEditor(undefined, { initialMode: appMode });
         }
       } else if (workspaceMode === 'calendar' && key === 'd') {
         e.preventDefault();
@@ -252,6 +260,7 @@ function CalendarWorkspace() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    appMode,
     eventModal,
     taskModal,
     schedulingTask,
@@ -369,24 +378,26 @@ function CalendarWorkspace() {
             />
           ) : workspaceMode === 'tasks' ? (
             <TasksView
-              onOpenTaskModal={(t) => openTaskEditor(t)}
+              onOpenTaskModal={(t) =>
+                openTaskEditor(t, { initialMode: appMode })
+              }
               onScheduleTask={(t) => setSchedulingTask(t)}
             />
-          ) : workspaceMode === 'board' ? (
+          ) : workspaceMode === 'board' && appMode === 'work' ? (
             <KanbanBoardView
               onOpenTaskModal={(t, colId) =>
-                openTaskEditor(t, { columnId: colId })
+                openTaskEditor(t, { columnId: colId, initialMode: 'work' })
               }
               onScheduleTask={(t) => setSchedulingTask(t)}
             />
-          ) : workspaceMode === 'sprints' ? (
+          ) : workspaceMode === 'sprints' && appMode === 'work' ? (
             <SprintsView
               onOpenTaskModal={(t, sprintId) =>
-                openTaskEditor(t, { sprintId })
+                openTaskEditor(t, { sprintId, initialMode: 'work' })
               }
               onScheduleTask={(t) => setSchedulingTask(t)}
             />
-          ) : workspaceMode === 'music' ? (
+          ) : workspaceMode === 'music' && appMode === 'hobby' ? (
             <MusicView
               createAlbumSignal={createAlbumSignal}
               onScheduleListen={(preset) =>
@@ -398,41 +409,43 @@ function CalendarWorkspace() {
                   description: preset.description,
                 })
               }
-                onCreateListenTask={(preset) =>
-                  openTaskEditor(undefined, {
-                    title: preset.title,
-                    description: preset.description,
-                    labels: preset.labels,
-                  })
-                }
-              />
-            ) : workspaceMode === 'experiments' ? (
-              <ExperimentsView
-                createPactSignal={createPactSignal}
-                onSchedulePact={(pact) =>
-                  openNewEvent({
-                    date: pact.startDate || anchorDate,
-                    startMinutes: 540,
-                    endMinutes: 570,
-                    title: pact.statement,
-                    description: [pact.purposefulWhy, pact.hypothesis]
-                      .filter(Boolean)
-                      .join('\n'),
-                    linkedPactId: pact.id,
-                    recurrenceFrequency: pact.frequency,
-                  })
-                }
-                onCreatePactTask={(pact) =>
-                  openTaskEditor(undefined, {
-                    title: pact.statement,
-                    description: [pact.purposefulWhy, pact.hypothesis]
-                      .filter(Boolean)
-                      .join('\n'),
-                    labels: ['tiny-experiment', pact.kairosMode],
-                    linkedPactId: pact.id,
-                  })
-                }
-              />
+              onCreateListenTask={(preset) =>
+                openTaskEditor(undefined, {
+                  title: preset.title,
+                  description: preset.description,
+                  labels: preset.labels,
+                  initialMode: 'hobby',
+                })
+              }
+            />
+          ) : workspaceMode === 'experiments' && appMode === 'work' ? (
+            <ExperimentsView
+              createPactSignal={createPactSignal}
+              onSchedulePact={(pact) =>
+                openNewEvent({
+                  date: pact.startDate || anchorDate,
+                  startMinutes: 540,
+                  endMinutes: 570,
+                  title: pact.statement,
+                  description: [pact.purposefulWhy, pact.hypothesis]
+                    .filter(Boolean)
+                    .join('\n'),
+                  linkedPactId: pact.id,
+                  recurrenceFrequency: pact.frequency,
+                })
+              }
+              onCreatePactTask={(pact) =>
+                openTaskEditor(undefined, {
+                  title: pact.statement,
+                  description: [pact.purposefulWhy, pact.hypothesis]
+                    .filter(Boolean)
+                    .join('\n'),
+                  labels: ['tiny-experiment', pact.kairosMode],
+                  linkedPactId: pact.id,
+                  initialMode: 'work',
+                })
+              }
+            />
             ) : viewMode === 'month' ? (
             <MonthView
               onCreateOnDate={(dateKey) => openNewEvent({ date: dateKey })}
@@ -508,6 +521,8 @@ function CalendarWorkspace() {
         open={settingsOpen}
         themeId={settings.themeId}
         onSelectTheme={handleSelectTheme}
+        hobbyThemeId={settings.hobbyThemeId}
+        onSelectHobbyTheme={handleSelectHobbyTheme}
         sidebarDefaultOpen={settings.sidebarDefaultOpen}
         onToggleSidebarDefault={handleToggleSidebarDefault}
         onOpenBackup={() => setBackupOpen(true)}

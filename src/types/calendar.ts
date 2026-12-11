@@ -10,6 +10,10 @@ export type RecurrenceFrequency = 'none' | 'daily' | 'weekdays' | 'weekly';
 
 export type CalendarViewMode = 'day' | 'week' | 'month';
 
+export type AppMode = 'work' | 'hobby';
+
+export type TaskModeTag = AppMode;
+
 export type AppWorkspaceMode =
   | 'dashboard'
   | 'calendar'
@@ -74,6 +78,7 @@ export interface TaskItem {
   title: string;
   description: string;
   completed: boolean;
+  mode: TaskModeTag; // Dedicated Super Tag ('work' | 'hobby'), independent of categories
   columnId: string;
   order: number;
   priority: TaskPriority;
@@ -269,6 +274,8 @@ export type ExperimentsVisualMode = 'city' | 'graph' | 'both' | 'none';
 
 export interface AppSettings {
   themeId: AppThemeId;
+  hobbyThemeId: AppThemeId;
+  appMode: AppMode;
   sidebarDefaultOpen: boolean;
   use24h: boolean;
   showEarlyHours: boolean;

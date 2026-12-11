@@ -119,6 +119,8 @@ export const PASTEL_DARK_THEMES: PastelThemeDefinition[] = [
 ];
 
 const THEME_STORAGE_KEY = 'tempo-color-theme';
+const HOBBY_THEME_STORAGE_KEY = 'tempo-hobby-color-theme';
+const APP_MODE_STORAGE_KEY = 'tempo-app-mode';
 
 export function isPastelThemeId(value: string | null): value is PastelThemeId {
   return PASTEL_DARK_THEMES.some((t) => t.id === value);
@@ -134,6 +136,30 @@ export function getSavedThemeId(): PastelThemeId {
     // Ignore storage errors
   }
   return 'midnight-blue';
+}
+
+export function getSavedHobbyThemeId(): PastelThemeId {
+  try {
+    const saved = window.localStorage.getItem(HOBBY_THEME_STORAGE_KEY);
+    if (isPastelThemeId(saved)) {
+      return saved;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return 'lavender-dusk';
+}
+
+export function getSavedAppMode(): 'work' | 'hobby' {
+  try {
+    const saved = window.localStorage.getItem(APP_MODE_STORAGE_KEY);
+    if (saved === 'hobby' || saved === 'work') {
+      return saved;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return 'work';
 }
 
 export function applyThemeToDocument(themeId: PastelThemeId): void {
@@ -155,11 +181,17 @@ export function applyThemeToDocument(themeId: PastelThemeId): void {
   root.style.setProperty('--theme-accent-text', theme.accentText);
 }
 
-export function saveAndApplyTheme(themeId: PastelThemeId): void {
+export function saveAndApplyTheme(
+  workThemeId: PastelThemeId,
+  hobbyThemeId: PastelThemeId = getSavedHobbyThemeId(),
+  appMode: 'work' | 'hobby' = getSavedAppMode()
+): void {
   try {
-    window.localStorage.setItem(THEME_STORAGE_KEY, themeId);
+    window.localStorage.setItem(THEME_STORAGE_KEY, workThemeId);
+    window.localStorage.setItem(HOBBY_THEME_STORAGE_KEY, hobbyThemeId);
+    window.localStorage.setItem(APP_MODE_STORAGE_KEY, appMode);
   } catch {
     // Ignore storage errors
   }
-  applyThemeToDocument(themeId);
+  applyThemeToDocument(appMode === 'hobby' ? hobbyThemeId : workThemeId);
 }

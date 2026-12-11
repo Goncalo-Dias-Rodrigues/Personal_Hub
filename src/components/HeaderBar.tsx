@@ -11,9 +11,10 @@ import {
   Square,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useCalendar } from '../context/CalendarContext';
 import type {
+  AppMode,
   AppWorkspaceMode,
   CalendarViewMode,
 } from '../types/calendar';
@@ -44,15 +45,31 @@ interface HeaderBarProps {
   onOpenSettings: () => void;
 }
 
-const MODE_TABS: { id: AppWorkspaceMode; label: string; featured?: boolean }[] = [
+interface ModeTabDef {
+  id: AppWorkspaceMode;
+  label: string;
+  featured?: boolean;
+}
+
+const WORK_MODE_TABS: ModeTabDef[] = [
+  { id: 'dashboard', label: 'Dashboard', featured: true },
   { id: 'calendar', label: 'Calendar' },
   { id: 'tasks', label: 'Tasks' },
   { id: 'board', label: 'Board' },
-  { id: 'dashboard', label: 'Dashboard', featured: true },
   { id: 'sprints', label: 'Sprints' },
-  { id: 'music', label: 'Music' },
   { id: 'experiments', label: 'Experiments' },
 ];
+
+const HOBBY_MODE_TABS: ModeTabDef[] = [
+  { id: 'dashboard', label: 'Dashboard', featured: true },
+  { id: 'calendar', label: 'Calendar' },
+  { id: 'tasks', label: 'Tasks' },
+  { id: 'music', label: 'Music' },
+];
+
+function getTabsForMode(mode: AppMode): ModeTabDef[] {
+  return mode === 'hobby' ? HOBBY_MODE_TABS : WORK_MODE_TABS;
+}
 
 const CALENDAR_VIEWS: { id: CalendarViewMode; label: string }[] = [
   { id: 'day', label: 'Day' },
@@ -67,6 +84,8 @@ export function HeaderBar({
   onOpenSettings,
 }: HeaderBarProps) {
   const {
+    appMode,
+    setAppMode,
     workspaceMode,
     setWorkspaceMode,
     viewMode,
@@ -94,6 +113,38 @@ export function HeaderBar({
     animate: boolean;
   } | null>(null);
 
+  const prevModeRef = useRef<AppMode>(appMode);
+  const [cubeAnim, setCubeAnim] = useState<{
+    seq: number;
+    exitingMode: AppMode;
+    exitingTab: AppWorkspaceMode;
+  } | null>(null);
+  const prevTabRef = useRef<AppWorkspaceMode>(workspaceMode);
+
+  const activeTabs = useMemo(() => getTabsForMode(appMode), [appMode]);
+
+  useEffect(() => {
+    if (prevModeRef.current !== appMode) {
+      const exitingMode = prevModeRef.current;
+      const exitingTab = prevTabRef.current;
+      prevModeRef.current = appMode;
+      setCubeAnim((curr) => ({
+        seq: (curr?.seq ?? 0) + 1,
+        exitingMode,
+        exitingTab,
+      }));
+      const timer = window.setTimeout(() => {
+        setCubeAnim(null);
+      }, 340);
+      return () => window.clearTimeout(timer);
+    }
+    prevTabRef.current = workspaceMode;
+  }, [appMode, workspaceMode]);
+
+  useEffect(() => {
+    prevTabRef.current = workspaceMode;
+  }, [workspaceMode]);
+
   const syncIndicator = useCallback(
     (animate: boolean) => {
       const btn = tabRefs.current[workspaceMode];
@@ -110,9 +161,9 @@ export function HeaderBar({
   );
 
   useLayoutEffect(() => {
-    syncIndicator(indicatorStyle !== null);
+    syncIndicator(indicatorStyle !== null && cubeAnim === null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspaceMode]);
+  }, [workspaceMode, appMode, activeTabs]);
 
   useEffect(() => {
     const navEl = navRef.current;
@@ -122,7 +173,7 @@ export function HeaderBar({
     });
     ro.observe(navEl);
     return () => ro.disconnect();
-  }, [syncIndicator]);
+  }, [syncIndicator, appMode]);
 
   useEffect(() => {
     if (!desktop?.isDesktop) return;
@@ -139,7 +190,7 @@ export function HeaderBar({
   }, [desktop]);
 
   return (
-    <div className="shrink-0 bg-[#0B101B] border-b border-white/[0.08] select-none">
+    <div className="shrink-0 bg-[#0B101B] border-b border-white/[0.08] select-none transition-colors duration-200">
       {/* Native Electron Desktop Window Titlebar (only inside Electron window) */}
       {isElectronWindow && (
         <div className="h-8 px-3 flex items-center justify-between border-b border-white/[0.06] bg-[#060910] electron-drag">
@@ -193,9 +244,9 @@ export function HeaderBar({
         </div>
       )}
 
-      {/* Top Bar Contract: Equal 1fr side tracks keep workspace tabs stationary in the center */}
-      <header className="h-14 px-4 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 lg:gap-6">
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0 justify-self-start max-w-full">
+      {/* Top Bar Contract: Left-anchored stationary tabs cleanly separated from the Tempo brand switcher */}
+      <header className="h-14 px-4 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-5 lg:gap-7">
+        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
           <button
             type="button"
             onClick={onToggleSidebar}
@@ -207,71 +258,150 @@ export function HeaderBar({
 
           <button
             type="button"
-            onClick={() => setWorkspaceMode('dashboard')}
-            className="flex items-center gap-2.5 min-w-0 text-left hover:opacity-90 transition-opacity"
+            onClick={() => setAppMode(appMode === 'work' ? 'hobby' : 'work')}
+            aria-label={
+              appMode === 'work'
+                ? 'Tempo — Working Mode active. Click to switch to Hobby Mode.'
+                : 'Tempo — Hobby Mode active. Click to switch to Working Mode.'
+            }
+            title={
+              appMode === 'work'
+                ? 'Switch to Hobby Mode'
+                : 'Switch to Working Mode'
+            }
+            className="group flex items-center gap-2.5 py-1 pr-1.5 rounded-lg text-left transition-opacity hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 shrink-0"
           >
             <span className="shrink-0">
-              <AppLogo size={26} />
+              <AppLogo size={28} />
             </span>
-            <span className="hidden sm:inline font-display text-base font-bold tracking-tight text-slate-50 truncate">
-              Tempo
+            <span className="flex flex-col items-start justify-center leading-none">
+              <span className="font-display text-[16px] font-bold tracking-tight text-slate-50 leading-none whitespace-nowrap">
+                Tempo
+              </span>
+              <span
+                key={appMode}
+                className="tempo-brand-sub-flip mt-1 inline-flex items-center gap-1 text-[11px] leading-none whitespace-nowrap"
+              >
+                <span
+                  className={
+                    appMode === 'work'
+                      ? 'font-semibold text-blue-300'
+                      : 'font-normal text-slate-500 group-hover:text-slate-400 transition-colors'
+                  }
+                >
+                  Work
+                </span>
+                <span aria-hidden="true" className="text-slate-600">
+                  ·
+                </span>
+                <span
+                  className={
+                    appMode === 'hobby'
+                      ? 'font-semibold text-blue-300'
+                      : 'font-normal text-slate-500 group-hover:text-slate-400 transition-colors'
+                  }
+                >
+                  Hobby
+                </span>
+              </span>
             </span>
           </button>
         </div>
 
-        <div className="min-w-0 max-w-full overflow-x-auto justify-self-center">
-          <nav
-            ref={navRef}
-            aria-label="Workspace modes"
-            className="relative isolate flex items-center gap-1 lg:gap-1.5 p-1 rounded-xl bg-[#090D16] border border-white/[0.06] shrink-0"
-          >
-            {indicatorStyle && (
-              <span
+        {/* Stationary Left-Anchored Tabs inside Scrollbar-Free 3D Cube Perspective Stage */}
+        <div
+          className={`min-w-0 max-w-full justify-self-start py-1 -my-1 px-0.5 tempo-cube-stage ${
+            cubeAnim ? 'overflow-hidden' : 'overflow-x-auto overflow-y-hidden'
+          }`}
+        >
+          <div className="relative flex items-center justify-start">
+            {cubeAnim && (
+              <nav
+                key={`exit-${cubeAnim.seq}`}
                 aria-hidden="true"
-                style={{
-                  left: indicatorStyle.left,
-                  top: indicatorStyle.top,
-                  width: indicatorStyle.width,
-                  height: indicatorStyle.height,
-                }}
-                className={`pointer-events-none absolute z-10 rounded-lg bg-blue-600/30 border border-blue-500 shadow-sm ${
-                  indicatorStyle.animate
-                    ? 'transition-[left,top,width,height] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]'
-                    : ''
-                }`}
-              />
+                className="pointer-events-none absolute inset-0 flex items-center justify-start tempo-cube-exit-down"
+              >
+                <div className="flex items-center gap-1 lg:gap-1.5 p-1 rounded-xl bg-[#090D16] border border-white/[0.06] shrink-0">
+                  {getTabsForMode(cubeAnim.exitingMode).map((tab) => {
+                    const wasActive = cubeAnim.exitingTab === tab.id;
+                    return (
+                      <span
+                        key={tab.id}
+                        className={`rounded-lg whitespace-nowrap shrink-0 border ${
+                          tab.featured
+                            ? 'font-display text-base lg:text-[17px] font-bold tracking-tight px-3.5 py-1.5'
+                            : 'text-sm font-medium px-2.5 lg:px-3 py-1.5'
+                        } ${
+                          wasActive
+                            ? 'bg-blue-600/30 border-blue-500 text-white'
+                            : 'text-slate-400 border-transparent'
+                        }`}
+                      >
+                        {tab.label}
+                      </span>
+                    );
+                  })}
+                </div>
+              </nav>
             )}
 
-            {MODE_TABS.map((tab) => {
-              const active = workspaceMode === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  ref={(el) => {
-                    tabRefs.current[tab.id] = el;
+            <nav
+              key={cubeAnim ? `enter-${cubeAnim.seq}` : `steady-${appMode}`}
+              ref={navRef}
+              aria-label="Workspace modes"
+              onAnimationEnd={() => syncIndicator(false)}
+              className={`relative isolate flex items-center gap-1 lg:gap-1.5 p-1 rounded-xl bg-[#090D16] border border-white/[0.06] shrink-0 ${
+                cubeAnim ? 'tempo-cube-enter-above' : ''
+              }`}
+            >
+              {indicatorStyle && (
+                <span
+                  aria-hidden="true"
+                  style={{
+                    left: indicatorStyle.left,
+                    top: indicatorStyle.top,
+                    width: indicatorStyle.width,
+                    height: indicatorStyle.height,
                   }}
-                  type="button"
-                  aria-current={active ? 'page' : undefined}
-                  onClick={() => setWorkspaceMode(tab.id)}
-                  className={`relative rounded-lg transition-colors whitespace-nowrap shrink-0 border ${
-                    tab.featured
-                      ? `font-display text-base lg:text-[17px] font-bold tracking-tight px-3.5 py-1.5 ${
-                          active
-                            ? 'text-white border-transparent'
-                            : 'text-slate-200 border-white/[0.08] bg-[#141C2B] hover:bg-[#1C273C] hover:border-white/[0.14] hover:text-white'
-                        }`
-                      : `text-sm font-medium px-2.5 lg:px-3 py-1.5 ${
-                          active
-                            ? 'text-white font-semibold border-transparent'
-                            : 'text-slate-400 border-transparent hover:text-slate-100 hover:bg-[#141C2B] hover:border-white/[0.08]'
-                        }`
+                  className={`pointer-events-none absolute z-10 rounded-lg bg-blue-600/30 border border-blue-500 shadow-sm ${
+                    indicatorStyle.animate
+                      ? 'transition-[left,top,width,height] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]'
+                      : ''
                   }`}
-                >
-                  <span className="relative z-20">{tab.label}</span>
-                </button>
-              );
-            })}
-          </nav>
+                />
+              )}
+
+              {activeTabs.map((tab) => {
+                const active = workspaceMode === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    ref={(el) => {
+                      tabRefs.current[tab.id] = el;
+                    }}
+                    type="button"
+                    aria-current={active ? 'page' : undefined}
+                    onClick={() => setWorkspaceMode(tab.id)}
+                    className={`relative rounded-lg transition-colors whitespace-nowrap shrink-0 border ${
+                      tab.featured
+                        ? `font-display text-base lg:text-[17px] font-bold tracking-tight px-3.5 py-1.5 ${
+                            active
+                              ? 'text-white border-transparent'
+                              : 'text-slate-200 border-white/[0.08] bg-[#141C2B] hover:bg-[#1C273C] hover:border-white/[0.14] hover:text-white'
+                          }`
+                        : `text-sm font-medium px-2.5 lg:px-3 py-1.5 ${
+                            active
+                              ? 'text-white font-semibold border-transparent'
+                              : 'text-slate-400 border-transparent hover:text-slate-100 hover:bg-[#141C2B] hover:border-white/[0.08]'
+                          }`
+                    }`}
+                  >
+                    <span className="relative z-20">{tab.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
         </div>
 
         <div className="flex items-center gap-2 min-w-0 justify-self-end max-w-full">
@@ -288,7 +418,9 @@ export function HeaderBar({
                   ? 'New Album'
                   : workspaceMode === 'experiments'
                     ? 'New Pact'
-                    : 'New Task'}
+                    : appMode === 'hobby'
+                      ? 'New Hobby Task'
+                      : 'New Task'}
             </span>
           </button>
 

@@ -1,6 +1,8 @@
 import {
+  Briefcase,
   CalendarPlus,
   CheckSquare,
+  Headphones,
   Plus,
   Trash2,
   X,
@@ -11,13 +13,16 @@ import { useCalendar } from '../context/CalendarContext';
 import type {
   SubtaskItem,
   TaskItem,
+  TaskModeTag,
   TaskPriority,
 } from '../types/calendar';
 import { formatMinutes } from '../utils/dateUtils';
+import { getTaskModeTag } from '../utils/taskMode';
 
 export interface TaskModalState {
   mode: 'create' | 'edit';
   task?: TaskItem;
+  initialMode?: TaskModeTag;
   initialColumnId?: string;
   initialSprintId?: string;
   initialDueDate?: string;
@@ -46,6 +51,7 @@ export function TaskModal({
   onRequestSchedule,
 }: TaskModalProps) {
   const {
+    appMode,
     categories,
     kanbanColumns,
     sprints,
@@ -59,6 +65,7 @@ export function TaskModal({
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
+  const [taskMode, setTaskMode] = useState<TaskModeTag>('work');
   const [priority, setPriority] = useState<TaskPriority>('medium');
   const [dueDate, setDueDate] = useState('');
   const [estimatedMinutes, setEstimatedMinutes] = useState('');
@@ -84,6 +91,7 @@ export function TaskModal({
       const t = state.task;
       setTitle(t.title);
       setDescription(t.description || '');
+      setTaskMode(getTaskModeTag(t));
       setPriority(t.priority);
       setDueDate(t.dueDate || '');
       setEstimatedMinutes(
@@ -104,6 +112,7 @@ export function TaskModal({
         'col-todo';
       setTitle(state.initialTitle ?? '');
       setDescription(state.initialDescription ?? '');
+      setTaskMode(state.initialMode ?? appMode);
       setPriority('medium');
       setDueDate(state.initialDueDate || '');
       setEstimatedMinutes('30');
@@ -115,7 +124,7 @@ export function TaskModal({
       setLabels(state.initialLabels ? [...state.initialLabels] : []);
       setSubtasks([]);
     }
-  }, [state, categories, kanbanColumns]);
+  }, [state, appMode, categories, kanbanColumns]);
 
   useEffect(() => {
     if (!state) return;
@@ -182,15 +191,16 @@ export function TaskModal({
       const payload = {
         title: cleanTitle,
         description: description.trim(),
+        mode: taskMode,
         priority,
         dueDate: dueDate || null,
         estimatedMinutes: estNum,
-        storyPoints: ptsNum,
+        storyPoints: taskMode === 'work' ? ptsNum : null,
         categoryId,
         columnId,
         completed: targetCol ? targetCol.isDoneColumn : state?.task?.completed ?? false,
-        sprintId: sprintId || null,
-        linkedPactId: linkedPactId || null,
+        sprintId: taskMode === 'work' ? sprintId || null : null,
+        linkedPactId: taskMode === 'work' ? linkedPactId || null : null,
         labels,
         subtasks,
       };
@@ -257,6 +267,45 @@ export function TaskModal({
           )}
 
           <div>
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <span className="text-xs font-medium text-slate-300">
+                Workspace Super Tag
+              </span>
+              <span className="text-[11px] text-slate-500">
+                Separate from Categories
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setTaskMode('work')}
+                aria-pressed={taskMode === 'work'}
+                className={`h-9 px-3 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-2 transition-colors ${
+                  taskMode === 'work'
+                    ? 'bg-blue-600/20 border-blue-500/60 text-white'
+                    : 'bg-[#0B101B] border-white/[0.08] text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <Briefcase size={13} />
+                <span>Working Mode</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTaskMode('hobby')}
+                aria-pressed={taskMode === 'hobby'}
+                className={`h-9 px-3 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-2 transition-colors ${
+                  taskMode === 'hobby'
+                    ? 'bg-blue-600/20 border-blue-500/60 text-white'
+                    : 'bg-[#0B101B] border-white/[0.08] text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <Headphones size={13} />
+                <span>Hobby Mode</span>
+              </button>
+            </div>
+          </div>
+
+          <div>
             <label
               htmlFor="task-title-input"
               className="block text-xs font-medium text-slate-300 mb-1.5"
@@ -270,12 +319,20 @@ export function TaskModal({
               maxLength={180}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="Write API spec, prepare slides, review PR..."
+              placeholder={
+                taskMode === 'hobby'
+                  ? 'Listen to album, practice riff, sketch idea...'
+                  : 'Write API spec, prepare slides, review PR...'
+              }
               className="w-full h-10 px-3 rounded-lg bg-[#0B101B] border border-white/[0.1] text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
             />
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div
+            className={`grid grid-cols-2 ${
+              taskMode === 'work' ? 'sm:grid-cols-4' : 'sm:grid-cols-3'
+            } gap-3`}
+          >
             <div>
               <label className="block text-xs font-medium text-slate-300 mb-1.5">
                 Priority
@@ -321,23 +378,29 @@ export function TaskModal({
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                Sprint Points
-              </label>
-              <input
-                type="number"
-                min={0}
-                max={100}
-                value={storyPoints}
-                onChange={(e) => setStoryPoints(e.target.value)}
-                placeholder="0"
-                className="w-full h-9 px-2.5 rounded-lg bg-[#0B101B] border border-white/[0.1] font-mono-tabular text-xs text-slate-100"
-              />
-            </div>
+            {taskMode === 'work' && (
+              <div>
+                <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                  Sprint Points
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={storyPoints}
+                  onChange={(e) => setStoryPoints(e.target.value)}
+                  placeholder="0"
+                  className="w-full h-9 px-2.5 rounded-lg bg-[#0B101B] border border-white/[0.1] font-mono-tabular text-xs text-slate-100"
+                />
+              </div>
+            )}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div
+            className={`grid grid-cols-1 ${
+              taskMode === 'work' ? 'sm:grid-cols-3' : 'sm:grid-cols-1'
+            } gap-3`}
+          >
             <div>
               <label className="block text-xs font-medium text-slate-300 mb-1.5">
                 Category
@@ -355,43 +418,47 @@ export function TaskModal({
               </select>
             </div>
 
-            <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                Board Column
-              </label>
-              <select
-                value={columnId}
-                onChange={(e) => setColumnId(e.target.value)}
-                className="w-full h-9 px-2.5 rounded-lg bg-[#0B101B] border border-white/[0.1] text-xs text-slate-100"
-              >
-                {kanbanColumns.map((col) => (
-                  <option key={col.id} value={col.id}>
-                    {col.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {taskMode === 'work' && (
+              <div>
+                <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                  Board Column
+                </label>
+                <select
+                  value={columnId}
+                  onChange={(e) => setColumnId(e.target.value)}
+                  className="w-full h-9 px-2.5 rounded-lg bg-[#0B101B] border border-white/[0.1] text-xs text-slate-100"
+                >
+                  {kanbanColumns.map((col) => (
+                    <option key={col.id} value={col.id}>
+                      {col.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
-            <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                Sprint
-              </label>
-              <select
-                value={sprintId}
-                onChange={(e) => setSprintId(e.target.value)}
-                className="w-full h-9 px-2.5 rounded-lg bg-[#0B101B] border border-white/[0.1] text-xs text-slate-100"
-              >
-                <option value="">Backlog (No sprint)</option>
-                {sprints.map((sp) => (
-                  <option key={sp.id} value={sp.id}>
-                    {sp.name} ({sp.status})
-                  </option>
-                ))}
-              </select>
-            </div>
+            {taskMode === 'work' && (
+              <div>
+                <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                  Sprint
+                </label>
+                <select
+                  value={sprintId}
+                  onChange={(e) => setSprintId(e.target.value)}
+                  className="w-full h-9 px-2.5 rounded-lg bg-[#0B101B] border border-white/[0.1] text-xs text-slate-100"
+                >
+                  <option value="">Backlog (No sprint)</option>
+                  {sprints.map((sp) => (
+                    <option key={sp.id} value={sp.id}>
+                      {sp.name} ({sp.status})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
 
-          {pacts.length > 0 && (
+          {taskMode === 'work' && pacts.length > 0 && (
             <div>
               <label className="block text-xs font-medium text-slate-300 mb-1.5">
                 Linked Tiny Experiment Pact (optional)

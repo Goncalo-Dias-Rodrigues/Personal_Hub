@@ -8,6 +8,7 @@ import React, {
   useState,
 } from 'react';
 import type {
+  AppMode,
   AppSettings,
   AppThemeId,
   AppWorkspaceMode,
@@ -39,11 +40,15 @@ import type {
   StorageInfo,
   SubtaskItem,
   TaskItem,
+  TaskModeTag,
   TaskPriority,
 } from '../types/calendar';
 import { addDays, addMonths, getTodayKey } from '../utils/dateUtils';
+import { isWorkspaceTabAllowedInMode } from '../utils/taskMode';
 import {
   applyThemeToDocument,
+  getSavedAppMode,
+  getSavedHobbyThemeId,
   getSavedThemeId,
   isPastelThemeId,
   saveAndApplyTheme,
@@ -67,6 +72,7 @@ export interface TaskDraftInput {
   title: string;
   description?: string;
   completed?: boolean;
+  mode?: TaskModeTag;
   columnId?: string;
   order?: number;
   priority?: TaskPriority;
@@ -168,6 +174,8 @@ interface CalendarContextValue {
   settingsLoaded: boolean;
   isLoading: boolean;
   error: string | null;
+  appMode: AppMode;
+  activeThemeId: AppThemeId;
   workspaceMode: AppWorkspaceMode;
   viewMode: CalendarViewMode;
   anchorDate: string;
@@ -175,6 +183,7 @@ interface CalendarContextValue {
   use24h: boolean;
   showDueTasksOnCalendar: boolean;
   toast: ToastNotice | null;
+  setAppMode: (mode: AppMode) => void;
   setWorkspaceMode: (mode: AppWorkspaceMode) => void;
   setViewMode: (view: CalendarViewMode) => void;
   setAnchorDate: (dateKey: string) => void;
@@ -273,7 +282,9 @@ interface CalendarContextValue {
 const CalendarContext = createContext<CalendarContextValue | null>(null);
 
 function readCachedSettings(): AppSettings {
-  let themeId: AppThemeId = getSavedThemeId();
+  const themeId: AppThemeId = getSavedThemeId();
+  const hobbyThemeId: AppThemeId = getSavedHobbyThemeId();
+  const appMode: AppMode = getSavedAppMode();
   let sidebarDefaultOpen = false;
   let use24h = false;
   let showEarlyHours = false;
@@ -303,6 +314,8 @@ function readCachedSettings(): AppSettings {
 
   return {
     themeId,
+    hobbyThemeId,
+    appMode,
     sidebarDefaultOpen,
     use24h,
     showEarlyHours,
@@ -314,7 +327,7 @@ function readCachedSettings(): AppSettings {
 }
 
 function mirrorSettingsToCache(next: AppSettings): void {
-  saveAndApplyTheme(next.themeId);
+  saveAndApplyTheme(next.themeId, next.hobbyThemeId, next.appMode);
   try {
     window.localStorage.setItem('tempo-sidebar-default-open', String(next.sidebarDefaultOpen));
     window.localStorage.setItem('tempo-use-24h', String(next.use24h));
@@ -338,6 +351,14 @@ function normalizeClientSettings(raw: unknown, fallback: AppSettings): AppSettin
     typeof obj.themeId === 'string' && isPastelThemeId(obj.themeId)
       ? obj.themeId
       : fallback.themeId;
+  const hobbyThemeId =
+    typeof obj.hobbyThemeId === 'string' && isPastelThemeId(obj.hobbyThemeId)
+      ? obj.hobbyThemeId
+      : fallback.hobbyThemeId;
+  const appMode: AppMode =
+    obj.appMode === 'hobby' || obj.appMode === 'work'
+      ? obj.appMode
+      : fallback.appMode;
   const sidebarDefaultOpen =
     typeof obj.sidebarDefaultOpen === 'boolean'
       ? obj.sidebarDefaultOpen
@@ -368,6 +389,8 @@ function normalizeClientSettings(raw: unknown, fallback: AppSettings): AppSettin
 
   return {
     themeId,
+    hobbyThemeId,
+    appMode,
     sidebarDefaultOpen,
     use24h,
     showEarlyHours,
@@ -395,7 +418,9 @@ export function CalendarProvider({ children }: { children: React.ReactNode }) {
   const [storageInfo, setStorageInfo] = useState<StorageInfo | null>(null);
   const [settings, setSettings] = useState<AppSettings>(() => {
     const cached = readCachedSettings();
-    applyThemeToDocument(cached.themeId);
+    applyThemeToDocument(
+      cached.appMode === 'hobby' ? cached.hobbyThemeId : cached.themeId
+    );
     return cached;
   });
   const [settingsLoaded, setSettingsLoaded] = useState(false);
@@ -560,6 +585,28 @@ export function CalendarProvider({ children }: { children: React.ReactNode }) {
     },
     [updateSettings]
   );
+
+  const setAppMode = useCallback(
+    (nextMode: AppMode) => {
+      setWorkspaceMode((currTab) =>
+        isWorkspaceTabAllowedInMode(currTab, nextMode) ? currTab : 'dashboard'
+      );
+      void updateSettings({ appMode: nextMode });
+    },
+    [updateSettings]
+  );
+
+  useEffect(() => {
+    const targetTheme =
+      settings.appMode === 'hobby' ? settings.hobbyThemeId : settings.themeId;
+    applyThemeToDocument(targetTheme);
+  }, [settings.appMode, settings.themeId, settings.hobbyThemeId]);
+
+  useEffect(() => {
+    setWorkspaceMode((currTab) =>
+      isWorkspaceTabAllowedInMode(currTab, settings.appMode) ? currTab : 'dashboard'
+    );
+  }, [settings.appMode]);
 
   const goToToday = useCallback(() => {
     setAnchorDate(getTodayKey());
@@ -771,10 +818,14 @@ export function CalendarProvider({ children }: { children: React.ReactNode }) {
 
   const createTask = useCallback(
     async (input: TaskDraftInput): Promise<TaskItem> => {
+      const payload: TaskDraftInput = {
+        ...input,
+        mode: input.mode ?? settings.appMode,
+      };
       const res = await fetch('/api/tasks', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(input),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -787,7 +838,7 @@ export function CalendarProvider({ children }: { children: React.ReactNode }) {
       showToast(`Added task "${created.title}"`);
       return created;
     },
-    [showToast]
+    [settings.appMode, showToast]
   );
 
   const updateTask = useCallback(
@@ -1400,6 +1451,9 @@ export function CalendarProvider({ children }: { children: React.ReactNode }) {
       settingsLoaded,
       isLoading,
       error,
+      appMode: settings.appMode,
+      activeThemeId:
+        settings.appMode === 'hobby' ? settings.hobbyThemeId : settings.themeId,
       workspaceMode,
       viewMode,
       anchorDate,
@@ -1407,6 +1461,7 @@ export function CalendarProvider({ children }: { children: React.ReactNode }) {
       use24h: settings.use24h,
       showDueTasksOnCalendar,
       toast,
+      setAppMode,
       setWorkspaceMode,
       setViewMode,
       setAnchorDate,
@@ -1475,6 +1530,7 @@ export function CalendarProvider({ children }: { children: React.ReactNode }) {
       searchQuery,
       showDueTasksOnCalendar,
       toast,
+      setAppMode,
       setUse24h,
       updateSettings,
       goToToday,

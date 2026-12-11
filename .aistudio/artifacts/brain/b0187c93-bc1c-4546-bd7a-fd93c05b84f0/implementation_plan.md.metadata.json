@@ -1,0 +1,6 @@
+{
+  "summary":  "Plan to replace the crowded Work/Hobby header toggle with a compact, borderless stacked Tempo brand switcher (\"Tempo\" above \"Work · Hobby\") that highlights the active mode, animates on click, and prevents any overlap with the center navigation tabs.",
+  "updatedAt":  "2026-12-11T19:21:03.770263367Z",
+  "requestFeedback":  true,
+  "userFacing":  true
+}
