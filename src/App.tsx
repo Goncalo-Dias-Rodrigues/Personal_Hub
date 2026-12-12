@@ -15,6 +15,7 @@ import { HeaderBar } from './components/HeaderBar';
 import { KanbanBoardView } from './components/KanbanBoardView';
 import { MonthView } from './components/MonthView';
 import { MusicView } from './components/MusicView';
+import { RewindModal } from './components/RewindModal';
 import { ScheduleTaskModal } from './components/ScheduleTaskModal';
 import { SettingsModal } from './components/SettingsModal';
 import { Sidebar } from './components/Sidebar';
@@ -36,6 +37,11 @@ import type {
   TaskModeTag,
 } from './types/calendar';
 import { getTodayKey } from './utils/dateUtils';
+import {
+  getDefaultRewindYear,
+  type RewindKind,
+  type RewindYearSelection,
+} from './utils/rewindStats';
 import type { PastelThemeId } from './utils/themes';
 
 function CalendarWorkspace() {
@@ -80,6 +86,15 @@ function CalendarWorkspace() {
     editing?: CalendarCategory;
   }>({ open: false });
   const [backupOpen, setBackupOpen] = useState(false);
+  const [rewindModal, setRewindModal] = useState<{
+    open: boolean;
+    kind: RewindKind;
+    year: RewindYearSelection;
+  }>({
+    open: false,
+    kind: 'general',
+    year: getDefaultRewindYear(),
+  });
   const [createAlbumSignal, setCreateAlbumSignal] = useState(0);
   const [createPactSignal, setCreatePactSignal] = useState(0);
 
@@ -197,7 +212,9 @@ function CalendarWorkspace() {
         schedulingTask ||
         categoryModal.open ||
         backupOpen ||
-        settingsOpen
+        settingsOpen ||
+        rewindModal.open ||
+        document.querySelector('[role="dialog"][aria-modal="true"]')
       ) {
         return;
       }
@@ -267,6 +284,7 @@ function CalendarWorkspace() {
     categoryModal.open,
     backupOpen,
     settingsOpen,
+    rewindModal.open,
     workspaceMode,
     setWorkspaceMode,
     setViewMode,
@@ -285,6 +303,13 @@ function CalendarWorkspace() {
           setSidebarOpen((s) => !s);
         }}
         onOpenSettings={() => setSettingsOpen(true)}
+        onOpenRewind={(kind) =>
+          setRewindModal({
+            open: true,
+            kind,
+            year: getDefaultRewindYear(),
+          })
+        }
         onPrimaryCreate={() => {
           if (workspaceMode === 'dashboard') {
             openNewEvent({ date: getTodayKey() });
@@ -526,9 +551,30 @@ function CalendarWorkspace() {
         sidebarDefaultOpen={settings.sidebarDefaultOpen}
         onToggleSidebarDefault={handleToggleSidebarDefault}
         onOpenBackup={() => setBackupOpen(true)}
+        onOpenRewind={(kind, year) =>
+          setRewindModal({
+            open: true,
+            kind,
+            year: year ?? getDefaultRewindYear(),
+          })
+        }
         onClose={() => setSettingsOpen(false)}
       />
       <DataBackupModal open={backupOpen} onClose={() => setBackupOpen(false)} />
+      <RewindModal
+        open={rewindModal.open}
+        kind={rewindModal.kind}
+        year={rewindModal.year}
+        onChangeKind={(kind) =>
+          setRewindModal((prev) => ({ ...prev, kind }))
+        }
+        onChangeYear={(year) =>
+          setRewindModal((prev) => ({ ...prev, year }))
+        }
+        onClose={() =>
+          setRewindModal((prev) => ({ ...prev, open: false }))
+        }
+      />
     </div>
   );
 }

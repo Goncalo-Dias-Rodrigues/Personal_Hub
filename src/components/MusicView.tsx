@@ -29,6 +29,18 @@ import type {
   MusicLibraryState,
   MusicLikedSong,
 } from '../types/calendar';
+import { getMusicRatingColorClass } from '../utils/musicRating';
+import {
+  buildAlbumPreview,
+  ddMmYyyyToIso,
+  formatRating,
+  isoToDdMmYyyy,
+  isValidReleaseDateInput,
+  parseRatingInput,
+  readCoverFileAsDataUrl,
+  releaseDateSortKey,
+} from '../utils/musicVaultHelpers';
+import { MusicAlbumModal } from './MusicAlbumModal';
 
 interface MusicViewProps {
   createAlbumSignal: number;
@@ -64,164 +76,6 @@ const RANKING_SORT_OPTIONS: { id: RankingSortKey; label: string }[] = [
   { id: 'artist-asc', label: 'Artist Name (A–Z)' },
 ];
 
-function ddMmYyyyToIso(val: string): string {
-  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(val.trim());
-  if (!m) return '';
-  return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
-}
-
-function isoToDdMmYyyy(iso: string): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
-  if (!m) return '';
-  return `${m[3]}/${m[2]}/${m[1]}`;
-}
-
-function releaseDateSortKey(val: string): string {
-  const trimmed = val.trim();
-  if (!trimmed) return '';
-  const dmy = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(trimmed);
-  if (dmy) {
-    return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
-  }
-  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
-  if (iso) {
-    return `${iso[1]}-${iso[2]}-${iso[3]}`;
-  }
-  const my = /^(\d{1,2})\/(\d{4})$/.exec(trimmed);
-  if (my) {
-    return `${my[2]}-${my[1].padStart(2, '0')}-00`;
-  }
-  const y = /^(\d{4})$/.exec(trimmed);
-  if (y) {
-    return `${y[1]}-00-00`;
-  }
-  return '';
-}
-
-function isValidReleaseDateInput(val: string): boolean {
-  const trimmed = val.trim();
-  if (!trimmed) return true;
-  if (/^\d{4}$/.test(trimmed)) {
-    const year = Number(trimmed);
-    return year >= 1800 && year <= 2100;
-  }
-  const my = /^(\d{1,2})\/(\d{4})$/.exec(trimmed);
-  if (my) {
-    const month = Number(my[1]);
-    const year = Number(my[2]);
-    return month >= 1 && month <= 12 && year >= 1000 && year <= 2100;
-  }
-  const dmy = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(trimmed);
-  if (dmy) {
-    const day = Number(dmy[1]);
-    const month = Number(dmy[2]);
-    const year = Number(dmy[3]);
-    const d = new Date(Date.UTC(year, month - 1, day));
-    return (
-      year >= 1000 &&
-      year <= 2100 &&
-      d.getUTCFullYear() === year &&
-      d.getUTCMonth() === month - 1 &&
-      d.getUTCDate() === day
-    );
-  }
-  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
-  if (iso) {
-    const year = Number(iso[1]);
-    const month = Number(iso[2]);
-    const day = Number(iso[3]);
-    const d = new Date(Date.UTC(year, month - 1, day));
-    return (
-      year >= 1000 &&
-      year <= 2100 &&
-      d.getUTCFullYear() === year &&
-      d.getUTCMonth() === month - 1 &&
-      d.getUTCDate() === day
-    );
-  }
-  return false;
-}
-
-function parseRatingInput(raw: string): number | undefined {
-  const trimmed = raw.trim().replace(',', '.');
-  if (!trimmed) return undefined;
-  const num = Number(trimmed);
-  if (!Number.isFinite(num) || num < 0 || num > 10) return undefined;
-  return Math.round(num * 100) / 100;
-}
-
-function formatRating(val: number): string {
-  const rounded = Math.round(val * 100) / 100;
-  return Number.isInteger(rounded) ? String(rounded) : String(rounded);
-}
-
-const ALLOWED_COVER_TYPES = new Set([
-  'image/png',
-  'image/jpeg',
-  'image/jpg',
-  'image/webp',
-  'image/gif',
-]);
-const ALLOWED_COVER_EXT_RE = /\.(png|jpe?g|webp|gif)$/i;
-const MAX_COVER_BYTES = 6 * 1024 * 1024;
-
-function readCoverFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const validType =
-      ALLOWED_COVER_TYPES.has(file.type.toLowerCase()) ||
-      ALLOWED_COVER_EXT_RE.test(file.name);
-    if (!validType) {
-      reject(new Error('Please choose a PNG, JPG, WEBP, or GIF image.'));
-      return;
-    }
-    if (file.size > MAX_COVER_BYTES) {
-      reject(new Error('Image file must be under 6 MB.'));
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        resolve(reader.result);
-      } else {
-        reject(new Error('Failed to read image file.'));
-      }
-    };
-    reader.onerror = () => reject(new Error('Failed to read image file.'));
-    reader.readAsDataURL(file);
-  });
-}
-
-function buildAlbumPreview(
-  date: string,
-  artistName: string,
-  ratingInput: string,
-  likedSongs: MusicLikedSong[]
-): string {
-  const cleanArtist = artistName.trim() || 'Artist Name';
-  const cleanDate = date.trim();
-  const parsedRating = parseRatingInput(ratingInput);
-  const lines: string[] = [];
-  if (cleanDate) {
-    lines.push(cleanDate);
-  }
-  lines.push(`[[${cleanArtist}]]`);
-  if (parsedRating !== undefined) {
-    lines.push(`Rating: ${formatRating(parsedRating)}/10`);
-  }
-  lines.push('', 'Liked Songs:');
-  const validSongs = likedSongs.filter((s) => s.title.trim().length > 0);
-  if (validSongs.length === 0) {
-    lines.push('- ');
-  } else {
-    for (const song of validSongs) {
-      const clean = song.title.trim();
-      const prefix = song.starred ? '- ★ ' : '- ';
-      lines.push(song.wikilink ? `${prefix}[[${clean}]]` : `${prefix}${clean}`);
-    }
-  }
-  return lines.join('\n');
-}
-
 function buildArtistPreview(albums: string[]): string {
   const valid = albums.map((a) => a.trim()).filter(Boolean);
   const lines = valid.map((a) => `- [[${a}]]`);
@@ -252,6 +106,12 @@ export function MusicView({
 
   // Editor state
   const [editorKind, setEditorKind] = useState<EditorKind>('album');
+  const [albumModalState, setAlbumModalState] = useState<{
+    open: boolean;
+    album: MusicAlbum | null;
+    presetArtist?: string;
+    presetTitle?: string;
+  }>({ open: false, album: null });
 
   // Album editor fields
   const [originalAlbumTitle, setOriginalAlbumTitle] = useState<string | undefined>(
@@ -331,18 +191,28 @@ export function MusicView({
     []
   );
 
-  // Respond when top-bar "New Album" button is clicked
+  const openAlbumModal = useCallback((album: MusicAlbum) => {
+    setAlbumModalState({ open: true, album });
+  }, []);
+
+  const openNewAlbumModal = useCallback(
+    (presetArtist = '', presetTitle = '') => {
+      setAlbumModalState({
+        open: true,
+        album: null,
+        presetArtist,
+        presetTitle,
+      });
+    },
+    []
+  );
+
+  // Respond when top-bar "New Album" button is clicked (keep background tab unchanged)
   useEffect(() => {
     if (createAlbumSignal > 0) {
-      if (activeTab === 'rankings') {
-        setActiveTab('albums');
-      }
-      resetAlbumForm();
-      window.setTimeout(() => {
-        document.getElementById('music-album-title-input')?.focus();
-      }, 20);
+      openNewAlbumModal();
     }
-  }, [createAlbumSignal, activeTab, resetAlbumForm]);
+  }, [createAlbumSignal, openNewAlbumModal]);
 
   const combinedQuery = (localSearch || searchQuery).trim().toLowerCase();
 
@@ -470,31 +340,6 @@ export function MusicView({
     () => (library?.artists ?? []).map((a) => a.name),
     [library]
   );
-
-  function selectAlbumForEdit(album: MusicAlbum, switchToAlbumsTab = false) {
-    if (switchToAlbumsTab) {
-      setActiveTab('albums');
-    }
-    setEditorKind('album');
-    setOriginalAlbumTitle(album.hasFile ? album.title : undefined);
-    setAlbumTitle(album.title);
-    setAlbumArtist(album.artistName || '');
-    setAlbumDate(album.date || '');
-    setAlbumRatingInput(
-      album.rating !== undefined ? formatRating(album.rating) : ''
-    );
-    setAlbumCoverUrl(album.coverUrl);
-    setPendingCoverDataUrl(null);
-    setLikedSongs(
-      album.likedSongs.length > 0
-        ? album.likedSongs.map((s) => ({ ...s }))
-        : []
-    );
-    setNewSongInput('');
-    setNewSongStarred(false);
-    setBulkPasteOpen(false);
-    setErrorMsg(null);
-  }
 
   function selectArtistForEdit(artist: MusicArtist) {
     setEditorKind('artist');
@@ -1106,7 +951,7 @@ export function MusicView({
                         <div className="min-w-0 flex-1">
                           <button
                             type="button"
-                            onClick={() => selectAlbumForEdit(album, true)}
+                            onClick={() => openAlbumModal(album)}
                             className="text-sm font-medium text-slate-100 hover:text-blue-300 truncate block text-left w-full"
                           >
                             {album.title}
@@ -1138,15 +983,7 @@ export function MusicView({
 
                       <div className="col-span-1 text-right font-mono-tabular text-xs font-semibold">
                         {album.rating !== undefined ? (
-                          <span
-                            className={
-                              album.rating >= 8
-                                ? 'text-emerald-300'
-                                : album.rating >= 5
-                                  ? 'text-amber-300'
-                                  : 'text-rose-300'
-                            }
-                          >
+                          <span className={getMusicRatingColorClass(album.rating)}>
                             {formatRating(album.rating)}/10
                           </span>
                         ) : (
@@ -1157,7 +994,7 @@ export function MusicView({
                       <div className="col-span-1 flex items-center justify-end gap-1">
                         <button
                           type="button"
-                          onClick={() => selectAlbumForEdit(album, true)}
+                          onClick={() => openAlbumModal(album)}
                           title="Edit rating and starred songs"
                           className="px-2 py-1 rounded text-[11px] font-medium text-blue-300 bg-blue-500/10 hover:bg-blue-500/20"
                         >
@@ -1226,7 +1063,7 @@ export function MusicView({
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => resetAlbumForm()}
+                    onClick={() => openNewAlbumModal()}
                     className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white whitespace-nowrap shrink-0"
                   >
                     <Plus size={12} />
@@ -1280,7 +1117,7 @@ export function MusicView({
                     </p>
                     <button
                       type="button"
-                      onClick={() => resetAlbumForm()}
+                      onClick={() => openNewAlbumModal()}
                       className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white"
                     >
                       Create First Album Note
@@ -1289,8 +1126,8 @@ export function MusicView({
                 ) : (
                   filteredAlbums.map((album) => {
                     const selected =
-                      editorKind === 'album' &&
-                      albumTitle.trim().toLowerCase() === album.title.toLowerCase();
+                      albumModalState.open &&
+                      albumModalState.album?.id === album.id;
                     const stars = album.likedSongs.filter((s) => s.starred).length;
                     return (
                       <div
@@ -1301,7 +1138,7 @@ export function MusicView({
                       >
                         <button
                           type="button"
-                          onClick={() => selectAlbumForEdit(album)}
+                          onClick={() => openAlbumModal(album)}
                           className="flex-1 min-w-0 text-left flex items-center gap-3"
                         >
                           {album.coverUrl ? (
@@ -1321,7 +1158,11 @@ export function MusicView({
                                 {album.title}
                               </span>
                               {album.rating !== undefined && (
-                                <span className="font-mono-tabular text-xs font-semibold text-emerald-300 shrink-0">
+                                <span
+                                  className={`font-mono-tabular text-xs font-semibold shrink-0 ${getMusicRatingColorClass(
+                                    album.rating
+                                  )}`}
+                                >
                                   {formatRating(album.rating)}/10
                                 </span>
                               )}
@@ -1434,7 +1275,7 @@ export function MusicView({
                       <div className="flex items-center gap-1 shrink-0">
                         <button
                           type="button"
-                          onClick={() => resetAlbumForm(artist.name, '')}
+                          onClick={() => openNewAlbumModal(artist.name, '')}
                           title="Log new album for this artist"
                           className="px-2 py-1 rounded text-[11px] font-medium text-blue-300 bg-blue-500/10 hover:bg-blue-500/20 transition-colors whitespace-nowrap"
                         >
@@ -1790,7 +1631,11 @@ export function MusicView({
                           value={albumRatingInput}
                           onChange={(e) => setAlbumRatingInput(e.target.value)}
                           placeholder="8.5"
-                          className="w-20 h-9 px-2.5 rounded-lg bg-[#090D16] border border-white/[0.1] font-mono-tabular text-xs text-slate-100 focus:outline-none focus:border-blue-500"
+                          className={`w-20 h-9 px-2.5 rounded-lg bg-[#090D16] border border-white/[0.1] font-mono-tabular text-xs focus:outline-none focus:border-blue-500 ${
+                            parsedCurrentRating !== undefined
+                              ? `${getMusicRatingColorClass(parsedCurrentRating)} font-semibold`
+                              : 'text-slate-100'
+                          }`}
                         />
                         <input
                           type="range"
@@ -2127,9 +1972,9 @@ export function MusicView({
                                     alb.trim().toLowerCase()
                                 );
                                 if (existingAlbum) {
-                                  selectAlbumForEdit(existingAlbum);
+                                  openAlbumModal(existingAlbum);
                                 } else {
-                                  resetAlbumForm(artistName.trim(), alb.trim());
+                                  openNewAlbumModal(artistName.trim(), alb.trim());
                                 }
                               }}
                               className="h-8 px-2.5 rounded-md bg-[#141C2B] hover:bg-[#1C273C] border border-white/[0.08] text-[11px] text-blue-300 shrink-0"
@@ -2220,6 +2065,23 @@ export function MusicView({
           </section>
         </div>
       )}
+
+      <MusicAlbumModal
+        open={albumModalState.open}
+        initialAlbum={albumModalState.album}
+        presetArtist={albumModalState.presetArtist}
+        presetTitle={albumModalState.presetTitle}
+        libraryAlbums={library?.albums ?? []}
+        libraryExists={Boolean(library?.exists)}
+        allArtistNames={allArtistNames}
+        onLibraryUpdated={(nextLib, notice) => {
+          setLibrary(nextLib);
+          setStatusNotice(notice);
+        }}
+        onScheduleListen={onScheduleListen}
+        onCreateListenTask={onCreateListenTask}
+        onClose={() => setAlbumModalState({ open: false, album: null })}
+      />
     </div>
   );
 }

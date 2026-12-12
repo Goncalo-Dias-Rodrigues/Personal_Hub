@@ -258,6 +258,21 @@
   }
 }
 
+.tempo-rewind-slide-in {
+  animation: tempoRewindSlideIn 190ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes tempoRewindSlideIn {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 /* Electron frameless titlebar drag regions */
 .electron-drag {
   -webkit-app-region: drag;

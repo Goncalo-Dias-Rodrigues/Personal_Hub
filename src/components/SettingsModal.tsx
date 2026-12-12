@@ -1,7 +1,27 @@
-import { Briefcase, Check, Clock, Database, HardDriveDownload, Headphones, Palette, PanelLeft, ShieldCheck, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import {
+  Briefcase,
+  Check,
+  Clock,
+  Database,
+  Disc3,
+  HardDriveDownload,
+  Headphones,
+  History,
+  LayoutGrid,
+  Palette,
+  PanelLeft,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import { useCalendar } from '../context/CalendarContext';
 import type { AppMode, BackupManifest } from '../types/calendar';
+import {
+  getAvailableRewindYears,
+  getDefaultRewindYear,
+  type RewindKind,
+  type RewindYearSelection,
+} from '../utils/rewindStats';
 import {
   PASTEL_DARK_THEMES,
   type PastelThemeId,
@@ -16,6 +36,7 @@ interface SettingsModalProps {
   sidebarDefaultOpen: boolean;
   onToggleSidebarDefault: (val: boolean) => void;
   onOpenBackup: () => void;
+  onOpenRewind: (kind: RewindKind, year?: RewindYearSelection) => void;
   onClose: () => void;
 }
 
@@ -28,13 +49,44 @@ export function SettingsModal({
   sidebarDefaultOpen,
   onToggleSidebarDefault,
   onOpenBackup,
+  onOpenRewind,
   onClose,
 }: SettingsModalProps) {
-  const { appMode, use24h, setUse24h, settings, updateSettings, runFullBackup } = useCalendar();
+  const {
+    appMode,
+    use24h,
+    setUse24h,
+    settings,
+    updateSettings,
+    runFullBackup,
+    events,
+    tasks,
+    sprints,
+    pacts,
+    fieldNotes,
+    plusMinusNext,
+  } = useCalendar();
   const [themeTarget, setThemeTarget] = useState<AppMode>(appMode);
+  const [rewindYear, setRewindYear] = useState<RewindYearSelection>(() =>
+    getDefaultRewindYear()
+  );
   const [backingUp, setBackingUp] = useState(false);
   const [lastBackupResult, setLastBackupResult] = useState<BackupManifest | null>(null);
   const [backupError, setBackupError] = useState<string | null>(null);
+
+  const rewindYears = useMemo(
+    () =>
+      getAvailableRewindYears({
+        events,
+        tasks,
+        sprints,
+        pacts,
+        fieldNotes,
+        plusMinusNext,
+        musicLibrary: null,
+      }),
+    [events, tasks, sprints, pacts, fieldNotes, plusMinusNext]
+  );
 
   useEffect(() => {
     if (open) {
@@ -339,6 +391,64 @@ export function SettingsModal({
                   {lastBackupResult.photoFilesCount} photos
                 </p>
               )}
+            </div>
+
+            {/* Year in Review / Rewind Launcher (always accessible year-round) */}
+            <div className="p-3.5 rounded-xl bg-[#0B101B] border border-white/[0.08] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <History size={15} className="text-blue-400 shrink-0" />
+                  <div>
+                    <p className="text-xs font-medium text-slate-100">
+                      Year in Review (Rewind)
+                    </p>
+                    <p className="text-[11px] text-slate-400">
+                      Appears next to New Event in December, and stays accessible here all year.
+                    </p>
+                  </div>
+                </div>
+                <select
+                  aria-label="Rewind year in settings"
+                  value={String(rewindYear)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setRewindYear(val === 'all' ? 'all' : Number(val));
+                  }}
+                  className="h-8 px-2.5 rounded-lg bg-[#111827] border border-white/[0.1] font-mono-tabular text-xs text-slate-100 focus:outline-none focus:border-blue-500 shrink-0"
+                >
+                  {rewindYears.map((yr) => (
+                    <option key={yr} value={String(yr)}>
+                      {yr}
+                    </option>
+                  ))}
+                  <option value="all">All Time</option>
+                </select>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-white/[0.06]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenRewind('general', rewindYear);
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#141C2B] hover:bg-[#1C273C] border border-white/[0.1] text-xs font-medium text-slate-100 transition-colors"
+                >
+                  <LayoutGrid size={13} className="text-blue-400" />
+                  <span>Tempo Rewind (Everything)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenRewind('music', rewindYear);
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#141C2B] hover:bg-[#1C273C] border border-white/[0.1] text-xs font-medium text-slate-100 transition-colors"
+                >
+                  <Disc3 size={13} className="text-blue-400" />
+                  <span>Music Vault Rewind</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>

@@ -4,6 +4,7 @@ import {
   ChevronRight,
   Copy,
   Download,
+  History,
   Minus,
   PanelLeft,
   Plus,
@@ -19,6 +20,7 @@ import type {
   CalendarViewMode,
 } from '../types/calendar';
 import { formatPeriodTitle } from '../utils/dateUtils';
+import { isDecemberMonth, type RewindKind } from '../utils/rewindStats';
 import { AppLogo } from './AppLogo';
 
 interface TempoDesktopBridge {
@@ -42,6 +44,7 @@ interface HeaderBarProps {
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
   onPrimaryCreate: () => void;
+  onOpenRewind: (kind: RewindKind) => void;
   onOpenSettings: () => void;
 }
 
@@ -81,6 +84,7 @@ export function HeaderBar({
   sidebarOpen,
   onToggleSidebar,
   onPrimaryCreate,
+  onOpenRewind,
   onOpenSettings,
 }: HeaderBarProps) {
   const {
@@ -97,6 +101,7 @@ export function HeaderBar({
     setShowDueTasksOnCalendar,
   } = useCalendar();
 
+  const showDecemberRewind = isDecemberMonth();
   const desktop = getDesktopBridge();
   const isElectronWindow = Boolean(desktop?.isDesktop);
   const [isMaximized, setIsMaximized] = useState(false);
@@ -405,6 +410,26 @@ export function HeaderBar({
         </div>
 
         <div className="flex items-center gap-2 min-w-0 justify-self-end max-w-full">
+          {showDecemberRewind && (
+            <button
+              type="button"
+              onClick={() =>
+                onOpenRewind(workspaceMode === 'music' ? 'music' : 'general')
+              }
+              title={
+                workspaceMode === 'music'
+                  ? 'Open Music Rewind (December)'
+                  : 'Open Tempo Rewind (December)'
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-blue-200 bg-[#141C2B] hover:bg-[#1C273C] border border-blue-500/35 transition-colors whitespace-nowrap shrink-0"
+            >
+              <History size={14} className="shrink-0" />
+              <span>
+                {workspaceMode === 'music' ? 'Music Rewind' : 'Rewind'}
+              </span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onPrimaryCreate}

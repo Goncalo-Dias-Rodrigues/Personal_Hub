@@ -31,6 +31,7 @@ import {
   getTodayKey,
 } from '../utils/dateUtils';
 import { expandEventsForRange } from '../utils/recurrence';
+import { getMusicRatingColorClass } from '../utils/musicRating';
 import { isTaskInAppMode } from '../utils/taskMode';
 
 interface DashboardViewProps {
@@ -1245,7 +1246,13 @@ export function DashboardView({
                             </p>
                           </div>
                         </div>
-                        <span className="font-mono-tabular text-xs font-semibold text-emerald-300 shrink-0">
+                        <span
+                          className={`font-mono-tabular text-xs font-semibold shrink-0 ${
+                            album.rating !== undefined
+                              ? getMusicRatingColorClass(album.rating)
+                              : 'text-slate-500'
+                          }`}
+                        >
                           {album.rating !== undefined ? `${album.rating}/10` : '—'}
                         </span>
                       </li>
