@@ -8,6 +8,7 @@ import {
   Compass,
   Disc3,
   Eye,
+  Feather,
   Flag,
   Headphones,
   Kanban,
@@ -22,6 +23,7 @@ import type {
   MusicLibraryState,
   TaskItem,
   TaskPriority,
+  WritingStore,
 } from '../types/calendar';
 import { CATEGORY_COLORS } from '../utils/categoryColors';
 import {
@@ -107,6 +109,9 @@ export function DashboardView({
   const [musicLibrary, setMusicLibrary] = useState<MusicLibraryState | null>(null);
   const [musicLoading, setMusicLoading] = useState(true);
 
+  // Writing studio snapshot (Hobby Mode)
+  const [writingStore, setWritingStore] = useState<WritingStore | null>(null);
+
   useEffect(() => {
     const id = window.setInterval(() => {
       const now = new Date();
@@ -128,6 +133,14 @@ export function DashboardView({
       .finally(() => {
         if (active) setMusicLoading(false);
       });
+    fetch('/api/writing')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data) {
+          setWritingStore(data as WritingStore);
+        }
+      })
+      .catch(() => {});
     return () => {
       active = false;
     };
@@ -1311,6 +1324,82 @@ export function DashboardView({
                   </ul>
                 )}
               </div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {appMode === 'hobby' && (
+        <section className="rounded-xl bg-[#0D1320] border border-white/[0.08] p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Feather size={16} className="text-blue-400 shrink-0" />
+              <h2 className="font-display text-sm font-semibold text-slate-100 truncate">
+                Writing Studio
+              </h2>
+              {writingStore && writingStore.projects.length > 0 && (
+                <span className="font-mono-tabular text-[11px] text-slate-400 hidden sm:inline">
+                  · {writingStore.projects.length}{' '}
+                  {writingStore.projects.length === 1 ? 'Project' : 'Projects'} ·{' '}
+                  {writingStore.scenes
+                    .reduce((sum, s) => sum + (s.wordCount || 0), 0)
+                    .toLocaleString()}{' '}
+                  Words · {(writingStore.dailyWordLogs[todayKey] ?? 0).toLocaleString()} Today
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setWorkspaceMode('writing')}
+              className="inline-flex items-center gap-1 text-xs font-medium text-blue-400 hover:text-blue-300 shrink-0 whitespace-nowrap"
+            >
+              <span>Open Writing Studio</span>
+              <ArrowRight size={12} />
+            </button>
+          </div>
+
+          {!writingStore || writingStore.projects.length === 0 ? (
+            <div className="py-3 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] text-xs text-slate-400">
+              <p>
+                Draft stories, chapters, outlines, and worldbuilding notes with Word-style formatting and focus mode.
+              </p>
+              <button
+                type="button"
+                onClick={() => setWorkspaceMode('writing')}
+                className="text-blue-400 hover:text-blue-300 font-medium whitespace-nowrap"
+              >
+                Start a Story →
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 border-t border-white/[0.06]">
+              {writingStore.projects.slice(0, 3).map((proj) => {
+                const projWords = writingStore.scenes
+                  .filter((s) => s.projectId === proj.id)
+                  .reduce((sum, s) => sum + (s.wordCount || 0), 0);
+                const projScenes = writingStore.scenes.filter((s) => s.projectId === proj.id).length;
+                return (
+                  <button
+                    key={proj.id}
+                    type="button"
+                    onClick={() => setWorkspaceMode('writing')}
+                    className="p-3 rounded-lg bg-[#111827] hover:bg-[#162033] border border-white/[0.06] text-left space-y-1 transition-colors"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-slate-100 truncate">
+                        {proj.title}
+                      </span>
+                      <span className="font-mono-tabular text-[11px] text-slate-400 shrink-0">
+                        {projWords.toLocaleString()}w
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-400 truncate">
+                      {proj.genre ? `${proj.genre} · ` : ''}
+                      {projScenes} {projScenes === 1 ? 'scene' : 'scenes'}
+                    </p>
+                  </button>
+                );
+              })}
             </div>
           )}
         </section>

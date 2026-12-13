@@ -14,6 +14,7 @@ export const HOBBY_MODE_TABS: readonly AppWorkspaceMode[] = [
   'calendar',
   'tasks',
   'music',
+  'writing',
 ];
 
 export function isWorkspaceTabAllowedInMode(

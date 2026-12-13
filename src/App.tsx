@@ -24,6 +24,7 @@ import { TaskModal } from './components/TaskModal';
 import type { TaskModalState } from './components/TaskModal';
 import { TasksView } from './components/TasksView';
 import { TimeGridView } from './components/TimeGridView';
+import { WritingView } from './components/WritingView';
 import { CalendarProvider, useCalendar } from './context/CalendarContext';
 import {
   WORK_MODE_TABS,
@@ -97,6 +98,7 @@ function CalendarWorkspace() {
   });
   const [createAlbumSignal, setCreateAlbumSignal] = useState(0);
   const [createPactSignal, setCreatePactSignal] = useState(0);
+  const [createWritingSignal, setCreateWritingSignal] = useState(0);
 
   const handleSelectTheme = useCallback(
     (nextTheme: PastelThemeId) => {
@@ -239,6 +241,8 @@ function CalendarWorkspace() {
           openNewEvent();
         } else if (workspaceMode === 'music' && isWorkspaceTabAllowedInMode('music', appMode)) {
           setCreateAlbumSignal((c) => c + 1);
+        } else if (workspaceMode === 'writing' && isWorkspaceTabAllowedInMode('writing', appMode)) {
+          setCreateWritingSignal((c) => c + 1);
         } else if (
           workspaceMode === 'experiments' &&
           isWorkspaceTabAllowedInMode('experiments', appMode)
@@ -317,6 +321,8 @@ function CalendarWorkspace() {
             openNewEvent();
           } else if (workspaceMode === 'music') {
             setCreateAlbumSignal((c) => c + 1);
+          } else if (workspaceMode === 'writing') {
+            setCreateWritingSignal((c) => c + 1);
           } else if (workspaceMode === 'experiments') {
             setCreatePactSignal((c) => c + 1);
           } else {
@@ -440,6 +446,19 @@ function CalendarWorkspace() {
                   description: preset.description,
                   labels: preset.labels,
                   initialMode: 'hobby',
+                })
+              }
+            />
+          ) : workspaceMode === 'writing' && appMode === 'hobby' ? (
+            <WritingView
+              createProjectSignal={createWritingSignal}
+              onScheduleWritingSession={(preset) =>
+                openNewEvent({
+                  date: anchorDate,
+                  startMinutes: 1140,
+                  endMinutes: 1200,
+                  title: preset.title,
+                  description: preset.description,
                 })
               }
             />

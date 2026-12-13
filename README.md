@@ -7,69 +7,108 @@
 > **Disclaimer (Independent Project — Purely Coincidental Similarity):**
 > **Tempo** is an independent, non-commercial personal project. Nothing in this app—including its name, design, or features—was copied from or built as a remake or official version of any existing app or product. It is **not** affiliated with, endorsed by, or connected to any company or commercial software; any similarity in name or appearance to another application is **purely coincidental**.
 
-# Tempo — Personal Productivity, Hobby & Obsidian Music Hub
+# Tempo
 
-A dark-mode desktop and web application with two dedicated modes—**Working Mode** and **Hobby Mode**—uniting a **Today Dashboard**, **Calendar**, mode-tagged **Tasks**, **Kanban Board**, **Sprints**, an **Obsidian Music Vault** manager, and a **Tiny Experiments Lab**, all backed by atomic local JSON, Markdown, image, and snapshot filesystem storage.
+**A local-first, dark-mode desktop and web hub that brings Work productivity, Creative Writing, Obsidian music tracking, and Tiny Experiments together in one place.**
 
-## Dual Modes (Work · Hobby)
+---
 
-Click the stacked **Tempo (`Work · Hobby`)** brand switcher at the top-left of the header to flip between modes with a 3D cube tab bar transition and independent pastel dark themes:
-- **Working Mode**: **Dashboard**, **Calendar**, **Tasks** (Work tasks), **Board**, **Sprints**, and **Experiments** (`1`–`6`).
-- **Hobby Mode**: **Dashboard** (Hobby-only view featuring Today's Calendar, Hobby Tasks, and an expanded Music Vault showcase), **Calendar** (all events with Hobby task overlays), **Tasks** (Hobby tasks only), and **Music** (`1`–`4`).
-- **Task Mode Super-Tag**: Every task carries a **Work** or **Hobby** mode tag separate from normal categories, set on creation or switched anytime in the task modal.
+## Why I Built Tempo
 
-## Workspaces & Features
+Before Tempo, my daily workflow was scattered across too many separate apps—a calendar here, a task and sprint board there, Obsidian notes for music, another editor for writing, and separate trackers for personal experiments. Trying to connect those tools or modify rigid third-party apps to fit how I actually work and think was slow and frustrating.
 
-### Dashboard (First Tab — `1`, `0`, or `H`)
-- **Command View**: Anchored as the first tab on the left in both modes:
-  - **Working Mode Dashboard**: Balanced two-column overview combining **Today's Calendar**, **Today's Tasks**, **Sprints & Board** progress, and **Tiny Experiments** check-ins/field notes.
-  - **Hobby Mode Dashboard**: Focused hobby workspace combining **Today's Calendar**, **Hobby Tasks**, and an **Expanded Music Vault** showcase (`To Listen` queue, top-rated albums, and stats).
+So I asked AI to combine **everything I needed—and every new idea I wanted to try—into a single custom app**. Tempo is the result: one cohesive, local-first workspace with **Work Mode** and **Hobby Mode** under the same roof, built for fast iteration, full customization, and zero cloud lock-in.
 
-### Calendar
-- **Day, Week & Month Views**: Switch with `D`, `W`, `M`, jump to today with `T`, and navigate periods with arrow keys.
-- **Focused Daytime Timeline (07:00–24:00)**: Starts at **7:00 AM** by default so overnight hours stay out of the way, with a one-click **`07–24h` / `00–24h`** toggle in the top-left gutter to expand early hours when needed.
-- **Drag-to-Schedule & Resize**: Click and drag across any slot to create events, drag blocks across days/times to reschedule, or drag the bottom edge to resize duration.
-- **Recurring Events & Mode-Filtered Task Overlays**: Supports daily, weekday (Mon–Fri), and weekly recurrence (`This occurrence only` vs. `Entire series` edits), plus mode-scoped Due Tasks overlays (`Work` tasks in Working Mode, `Hobby` tasks in Hobby Mode) and two-way time-block syncing.
+---
 
-### Tasks, Board & Sprints
-- **Tasks (Work & Hobby)**: Priority levels (`Urgent` to `Low`), **Work / Hobby** super-tag, due dates, time estimates, sprint points, labels, checklists/subtasks, and one-click Calendar time-blocking.
-- **Kanban Board** *(Working Mode)*: Customizable columns with drag-and-drop workflow stages.
-- **Sprints** *(Working Mode)*: Plan, activate, and close sprint cycles with progress tracking and backlog rollover for incomplete items.
+## Dual-Mode Architecture (`Work · Hobby`)
 
-### Music — Obsidian Vault Manager *(Hobby Mode)*
-- **Direct Local Markdown Sync**: Pre-configured for an Obsidian Music folder (`Artists.md`, `Albums.md`, `Artists/*.md`, `Albums/*.md`, plus backward-compatible detection of legacy vault files) with an editable vault path and safe atomic writes.
-- **Auto-Linking**: Adding or editing an album automatically updates `Albums.md` and creates/updates the corresponding artist note and `Artists.md` index (`### Listened` / `### To Listen`).
-- **Album Release Dates**: Parses and saves album dates as **release dates** (`DD/MM/YYYY`, `MM/YYYY`, or `YYYY`) without overwriting blank dates with today's date, with sorting by `Release Date (Newest)` and `Release Date (Oldest)` in Rankings.
-- **Album Cover Photos**: Upload or drag-and-drop cover photos (`PNG`, `JPG`, `WEBP`, or `GIF` up to 6 MB) to link them to any album; covers persist locally and display next to album names in the Albums list, Rankings table, album editor, and Dashboard snapshot.
-- **Decimal Ratings & Starred Favorites**: Rate albums from `0` to `10` (with decimals like `8.5` saved directly as `Rating: X/10`) and star favorite tracks (`★`) on `Liked Songs` lines.
-- **Rankings & Listening Sessions**: Browse albums sorted by highest/lowest rating, release date, most starred/liked songs, or alphabetical order, and schedule listening sessions straight to Calendar or Tasks.
+Click the top-left **Tempo (`Work · Hobby`)** switcher to flip between modes with a 3D cube tab animation and independent pastel dark themes:
 
-### Tiny Experiments Lab *(Working Mode + Sidebar Companion)*
-Built around Anne-Laure Le Cunff’s *Tiny Experiments* methodology:
-- **Self-Anthropology Field Notes & Unlearning Scripts**: Capture curiosity sparks, mood shifts, and energy tags (`Fueled`, `Neutral`, `Drained`) from the Lab, Dashboard, or Sidebar; examine **Sequel**, **Crowd-Pleaser**, and **Epic** cognitive scripts and turn reframes directly into Pacts.
-- **PACT Framework & Growth Loops**: Build `"I will [action] for [duration]"` experiments with **Chronos vs. Kairos** energy alignment (`Deep Focus`, `Gentle`, `Social`), neutral `Done` / `Skip (Data)` check-ins (zero streak-shame), and **Persist / Pause / Pivot** decisions.
-- **Resistance Triple-Check**: Diagnose procrastination through **Head** (cognitive clarity), **Heart** (emotional resistance), and **Hand** (practical setup) with optional one-click Pact adjustments.
-- **REACT & IMPACT (Plus-Minus-Next + Obsidian Export)**: Run `+` / `-` / `->` reviews, spawn follow-up Pacts, and copy, download, or export structured Markdown notes directly into a chosen Obsidian folder.
-- **100-State Exponential Tiny City & Progress Graph**: Toggle between **Only City**, **Only Graph**, **Both**, or **Nothing** to explore the 4-district **Evolving Tiny City**—featuring **100 distinct states and unique architectural buildings** (`25` levels × `4` districts across 5 city eras, an exponential `~1.23×` per-tier progression curve, and a collapsible 25-building atlas per district)—alongside a 26-week **Curiosity Contribution Grid** (progress never decays on quiet days).
-- **Calendar & Task Integration**: Link any Pact to recurring Calendar blocks or Tasks.
+| **Working Mode (`1`–`6`)** | **Hobby Mode (`1`–`5`)** |
+| :--- | :--- |
+| **Dashboard** — Today's Calendar, Tasks, Sprints & Experiments | **Dashboard** — Today's Calendar, Hobby Tasks, Music Vault & Writing Studio |
+| **Calendar** — Daytime planner with drag-to-schedule, resizing & recurring series | **Calendar** — Full schedule with Hobby-filtered due-task overlays & time-blocking |
+| **Tasks** — Work backlog with priorities, subtasks, estimates & sprint points | **Tasks** — Dedicated Hobby queue separated via the Work/Hobby super-tag |
+| **Board** — Customizable drag-and-drop Kanban workflow | **Music** — Bidirectional local Markdown sync with an Obsidian Music Vault |
+| **Sprints** — Sprint planning, cycle progress & incomplete-item rollover | **Writing** — Word/Docs-style creative writing studio with Story Bible & snapshots |
+| **Experiments** — Tiny Experiments Lab + 100-state evolving Tiny City | *(Plus seasonal **Tempo Rewind** & **Music Rewind** every December)* |
 
-### Settings, Themes, Full Backups & Desktop Experience
-- **Independent Work & Hobby Pastel Themes**: Open **Settings** (gear icon at top-right) to choose separate pastel dark palettes for **Working Mode** and **Hobby Mode** from 6 themes (**Pastel Dark Blue**, **Pastel Dark Lavender**, **Pastel Dark Sage**, **Pastel Dark Rose**, **Pastel Dark Peach**, and **Pastel Dark Mist**), with secondary surfaces and canvas colors updating dynamically.
-- **Stationary Left-Anchored Navigation & Clean Launch**: **Dashboard** stays anchored on the left next to the **Tempo** mode switcher with a sliding highlight, interactive controls display clear pointer feedback, the sidebar starts hidden by default (configurable in Settings), and the Electron desktop window always opens maximized.
-- **Persistent Settings File**: Preferences (`appMode`, `themeId`, `hobbyThemeId`, `sidebarDefaultOpen`, `use24h`, `showEarlyHours`, `experimentsVisualMode`, `autoBackupOnClose`, and `backupFolderPath`) are saved to `./data/settings.json` (or `%APPDATA%\Tempo\tempo-data\settings.json` in packaged desktop builds) so settings persist across every launch.
-- **Complete Automatic & On-Demand Backups**:
-  - **Auto-Backup on App Close** (enabled by default) and **Back Up Everything Now** in **Settings** create complete timestamped local snapshots (keeping the latest 30 snapshots) containing all events, tasks, sprints, experiments, `settings.json`, Obsidian Music `.md` files, album photo links, and the uploaded cover photos themselves.
-  - **Manage & Restore** allows choosing a custom backup destination folder, restoring any saved snapshot in one click (`Replace` or `Merge`), exporting/restoring a single portable full-bundle `.json` file (including `.md` files and cover photos), or exporting `.ics` calendars.
-- **Dedicated Electron Window & Auto-Updates**: Frameless dark desktop window with titlebar controls, single-instance lock, custom Tempo icon (`electron/assets/icon.ico` & `icon.png`), and silent background updates via GitHub Releases while preserving local data in `userData`.
-- **Keyboard Shortcuts**: `1`–`6` switch active mode tabs left-to-right (`0` or `H` also jumps to Dashboard), `N` creates a new item for the active workspace, `D`/`W`/`M`/`T`/arrows control Calendar navigation, and `/` focuses search.
+---
+
+## Features
+
+### 1. Creative Writing Studio *(Hobby Mode → Tab `5`)*
+A distraction-free editor tailored for stories, drafts, and outlines, styled like Word or Google Docs so you can focus on writing with **zero Markdown syntax required**.
+
+- **Manuscript Hierarchy (Projects → Chapters → Scenes)**: Organize multi-chapter stories and standalone drafts in a collapsible Binder, reorder chapters and scenes, rename chapters inline, and track scene status (`Outline`, `Draft`, `Revising`, `Final`).
+- **Visual WYSIWYG Formatting (TipTap)**: Toolbar controls for `Normal text`, `Chapter Title` (`H1`), `Heading 2`, `Subheading` (`H3`), Bold, Italic, Underline, Strikethrough, Highlight, Left/Center/Right/Justify alignment, Bullet & Numbered Lists, Blockquotes, Scene Break dividers, Smart Typography, and Undo/Redo.
+- **Reading Comfort Controls**: Switch between **Serif** (*Lora*), **Sans** (*DM Sans*), and **Mono** (*JetBrains Mono*), and adjust font size from `14px` to `23px`.
+- **Focus Mode & Typewriter Scrolling**: Collapse all side panels (`Esc` to exit) and enable **Typewriter Scrolling** to keep the active line vertically centered, accompanied by a quiet bottom progress strip.
+- **Side-by-Side Companion Drawer**:
+  - **Outline & Notes**: Scene outline beats, scratchpad notes, chapter arc summary, linked Story Bible cards, and a collapsible Full Project Outline.
+  - **Story Bible**: Searchable **Character**, **Setting / Location**, **Worldbuilding / Lore**, and **Plot Thread** cards linkable directly to scenes.
+  - **Draft Snapshots**: Save manual or automatic revision checkpoints, inspect them with a **Formatted Preview** or **Paragraph Diff**, and restore any snapshot in one click (automatically creating a safety snapshot of your current draft first).
+- **Goals, Scheduling & Export**: Live word count, reading time (`~225 wpm`), daily word goals, manuscript targets, one-click Calendar writing-session scheduling, lossless storage in `./data/writing-store.json`, and single-file or full-project folder export to `.html` (Word-compatible), `.md`, or `.txt`.
+
+### 2. Obsidian Music Vault Manager *(Hobby Mode → Tab `4`)*
+A visual album library built directly on top of a plain-text Obsidian Music folder.
+
+- **Direct Atomic Markdown Sync**: Reads and writes `Artists.md`, `Albums.md`, `Artists/*.md`, and `Albums/*.md` (plus backward-compatible legacy vault detection) with an editable vault path and atomic writes.
+- **Auto-Linking**: Adding or editing an album automatically updates `Albums.md` and creates or updates the matching artist note and `Artists.md` index (`### Listened` / `### To Listen`).
+- **Release Dates, Decimal Ratings & Starred Tracks**: Preserves release dates (`DD/MM/YYYY`, `MM/YYYY`, or `YYYY`), saves `0–10` decimal scores (`Rating: 8.5/10`), and lets you star favorite tracks (`★`) inside `Liked Songs`.
+- **Album Covers & Rankings**: Drag-and-drop or upload cover images (`PNG`, `JPG`, `WEBP`, `GIF` up to 6 MB) stored locally, sort rankings by rating, release date, starred tracks, or title, and schedule listening sessions straight to Calendar or Tasks.
+
+### 3. Tiny Experiments Lab & 100-State Tiny City *(Working Mode → Tab `6` + Sidebar)*
+Inspired by Anne-Laure Le Cunff's *Tiny Experiments* methodology—designed around curiosity loops rather than streak pressure.
+
+- **Self-Anthropology & Unlearning Scripts**: Log curiosity sparks and energy tags (`Fueled`, `Neutral`, `Drained`) from the Lab, Dashboard, or Sidebar; inspect **Sequel**, **Crowd-Pleaser**, and **Epic** scripts and convert reframes into Pacts.
+- **PACT Loops & Neutral Check-Ins**: Define `"I will [action] for [duration]"` experiments with **Chronos vs. Kairos** energy alignment (`Deep Focus`, `Gentle`, `Social`), `Done` / `Skip (Data)` check-ins, and **Persist / Pause / Pivot** decisions.
+- **Resistance Triple-Check**: Diagnose friction across **Head** (clarity), **Heart** (emotion), and **Hand** (setup) with one-click Pact adjustments.
+- **REACT & IMPACT (`+` / `-` / `->`)**: Capture structured reflections, spawn follow-up Pacts, and export Markdown notes into a chosen Obsidian folder.
+- **100-State Exponential Tiny City & Curiosity Grid**: Toggle between **Only City**, **Only Graph**, **Both**, or **Nothing** to track progress across a 4-district **Evolving Tiny City** (**100 distinct architectural states** across `25` levels × `4` districts and 5 city eras, with a collapsible 25-building atlas) and a 26-week **Curiosity Contribution Grid** that never decays on quiet days.
+
+### 4. Calendar, Tasks, Board, Sprints & Rewind
+- **Focused Daytime Calendar (`07:00–24:00`)**: Switch between **Day**, **Week**, and **Month** (`D` / `W` / `M`), jump to Today (`T`), expand early hours via the **`07–24h` / `00–24h`** gutter toggle, drag across slots to create events, drag edges to resize, and edit recurring series (`This occurrence only` vs. `Entire series`).
+- **Work / Hobby Task Super-Tag**: Every task carries an explicit **Work** or **Hobby** mode tag separate from normal categories, keeping Calendar due-task overlays and Dashboards scoped per mode.
+- **Kanban Board & Sprints *(Working Mode)***: Customizable drag-and-drop columns, sprint points, active cycle tracking, and automatic rollover for incomplete items.
+- **December Rewind**: Unlocks interactive year-in-review slide decks for **Tempo Rewind** (calendar, tasks, sprints, experiments) and **Music Rewind** (top albums, rating spread, release eras, starred tracks) in December—or anytime via **Settings**.
+
+### 5. Themes, Local-First Backups & Desktop App
+- **Independent Work & Hobby Themes**: Choose separate pastel dark palettes for Working Mode and Hobby Mode from 6 built-in themes (**Pastel Dark Blue**, **Pastel Dark Lavender**, **Pastel Dark Sage**, **Pastel Dark Rose**, **Pastel Dark Peach**, and **Pastel Dark Mist**).
+- **Automatic & On-Demand Backups**: **Auto-Backup on App Close** (enabled by default) and **Back Up Everything Now** store timestamped snapshots (retaining the latest 30) covering `calendar.json`, `writing-store.json`, `settings.json`, Obsidian Music `.md` files, and uploaded album covers.
+- **Portable Restore & `.ics` Export**: Pick a custom backup folder, restore snapshots via `Replace` or `Merge`, export/import a single portable `.json` full archive, or export `.ics` calendars.
+- **Frameless Electron Window & Auto-Updates**: Opens maximized in a clean dark desktop window with custom window controls, single-instance lock, custom branding (`npm run icons:generate`), and background updates via GitHub Releases while preserving local `userData`.
+
+---
+
+## Tech Stack
+
+- **Frontend**: React 19, TypeScript, Tailwind CSS v4, Motion, Lucide Icons, TipTap (Rich Text / ProseMirror)
+- **Backend & Storage**: Local Node.js + Express API (`server.ts`), atomic filesystem JSON + Markdown + image storage, `sanitize-html`
+- **Desktop Packaging**: Electron (`electron/main.cjs`), `electron-builder`, `electron-updater`
+
+---
+
+## Keyboard Shortcuts
+
+| Shortcut | Action |
+| :--- | :--- |
+| `1` – `6` | Switch tabs left-to-right in the active mode (`1`–`6` in Work, `1`–`5` in Hobby) |
+| `0` or `H` | Jump straight to the mode's **Dashboard** |
+| `N` | Create a new item for the active workspace (event, task, story project, etc.) |
+| `D` / `W` / `M` | Switch Calendar between Day, Week, and Month views |
+| `T` / `←` `→` | Jump to Today or step between Calendar periods |
+| `/` | Focus workspace search |
+| `Esc` | Exit Focus Mode in the Writing Studio or close open modals |
 
 ---
 
 ## Automatic Releases (GitHub Actions)
 
-Every push to `main` automatically triggers `.github/workflows/release.yml`, which bumps the patch version, builds the Windows installer (`Tempo-Setup-X.Y.Z.exe`), generates `latest.yml`, and publishes both to **GitHub Releases** (`Goncalo-Dias-Rodrigues/Personal_Hub`).
+Every push to `main` triggers `.github/workflows/release.yml`, which bumps the patch version, builds the Windows installer (`Tempo-Setup-X.Y.Z.exe`), generates `latest.yml`, and publishes both to **GitHub Releases** (`Goncalo-Dias-Rodrigues/Personal_Hub`).
 
-> Make sure **Settings → Actions → General → Workflow permissions** is set to **Read and write permissions** on GitHub so the workflow can push version tags and publish releases.
+> On GitHub, ensure **Settings → Actions → General → Workflow permissions** is set to **Read and write permissions** so the workflow can push version tags and publish releases.
 
 ---
 
@@ -92,13 +131,13 @@ After installing `electron` and `electron-builder` above:
 ```bash
 npm run dist:win
 ```
-Your installer and portable `.exe` (with the custom Tempo icon) will be output to `./release/`.
+Your installer and portable `.exe` (using the multi-resolution icon generated from `src/assets/images/` via `npm run icons:generate`) will be output to `./release/`.
 
 ### 4. Run in Local Server Mode (Optional)
 ```bash
 npm run dev
 ```
-Then open `http://localhost:3000`. Workspace data is persisted inside `./data/calendar.json` alongside `./data/settings.json`, `./data/music-covers/`, and `./data/backups/` (configurable via `DATA_DIR` in `.env`).
+Then open `http://localhost:3000`. All workspace data stays local on disk under `./data/` (`calendar.json`, `writing-store.json`, `settings.json`, `music-covers/`, and `backups/`—configurable via `DATA_DIR` in `.env`). Packaged desktop builds store data under `%APPDATA%\Tempo\tempo-data\`.
 
 ---
 

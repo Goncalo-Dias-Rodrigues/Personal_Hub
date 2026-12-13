@@ -410,7 +410,11 @@ export function DataBackupModal({ open, onClose }: DataBackupModalProps) {
                       <p className="font-mono-tabular text-[11px] text-slate-400 truncate mt-0.5">
                         {snap.eventsCount} events · {snap.tasksCount} tasks ·{' '}
                         {snap.musicMarkdownCount} .md · {snap.photoLinksCount} links ·{' '}
-                        {snap.photoFilesCount} photos ({formatBytes(snap.totalBytes)})
+                        {snap.photoFilesCount} photos
+                        {snap.writingProjectsCount !== undefined
+                          ? ` · ${snap.writingProjectsCount} stories (${(snap.writingWordsCount ?? 0).toLocaleString()}w)`
+                          : ''}{' '}
+                        ({formatBytes(snap.totalBytes)})
                       </p>
                     </div>
                     <button

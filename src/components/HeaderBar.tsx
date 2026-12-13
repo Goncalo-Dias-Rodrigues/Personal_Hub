@@ -68,6 +68,7 @@ const HOBBY_MODE_TABS: ModeTabDef[] = [
   { id: 'calendar', label: 'Calendar' },
   { id: 'tasks', label: 'Tasks' },
   { id: 'music', label: 'Music' },
+  { id: 'writing', label: 'Writing' },
 ];
 
 function getTabsForMode(mode: AppMode): ModeTabDef[] {
@@ -441,11 +442,13 @@ export function HeaderBar({
                 ? 'New Event'
                 : workspaceMode === 'music'
                   ? 'New Album'
-                  : workspaceMode === 'experiments'
-                    ? 'New Pact'
-                    : appMode === 'hobby'
-                      ? 'New Hobby Task'
-                      : 'New Task'}
+                  : workspaceMode === 'writing'
+                    ? 'New Story'
+                    : workspaceMode === 'experiments'
+                      ? 'New Pact'
+                      : appMode === 'hobby'
+                        ? 'New Hobby Task'
+                        : 'New Task'}
             </span>
           </button>
 

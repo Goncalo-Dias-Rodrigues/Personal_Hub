@@ -7,6 +7,7 @@ import type {
   BackupsState,
   BackupTrigger,
   CalendarStore,
+  WritingStore,
 } from './src/types/calendar.ts';
 
 const BACKUP_FOLDER_RE = /^backup-[a-zA-Z0-9._-]+$/;
@@ -265,6 +266,12 @@ async function readManifestsInDir(activeBackupDir: string): Promise<BackupManife
           musicMarkdownCount: Number(parsed.musicMarkdownCount) || 0,
           photoLinksCount: Number(parsed.photoLinksCount) || 0,
           photoFilesCount: Number(parsed.photoFilesCount) || 0,
+          ...(parsed.writingProjectsCount !== undefined
+            ? { writingProjectsCount: Number(parsed.writingProjectsCount) || 0 }
+            : {}),
+          ...(parsed.writingWordsCount !== undefined
+            ? { writingWordsCount: Number(parsed.writingWordsCount) || 0 }
+            : {}),
           totalBytes: Number(parsed.totalBytes) || 0,
         });
       }
@@ -298,6 +305,7 @@ export async function createFullBackupSnapshot(options: {
   dataDir: string;
   calendarData: CalendarStore;
   settingsData: AppSettings;
+  writingData?: WritingStore;
   trigger: BackupTrigger;
   maxKeep?: number;
 }): Promise<{ manifest: BackupManifest; backupsState: BackupsState }> {
@@ -328,6 +336,13 @@ export async function createFullBackupSnapshot(options: {
     const settingsJson = JSON.stringify(options.settingsData, null, 2);
     totalBytes += Buffer.byteLength(settingsJson, 'utf-8');
     await fs.writeFile(path.join(tmpDir, 'settings.json'), settingsJson, 'utf-8');
+
+    // 2b. Write writing.json (stories, chapters, scenes, outlines, Story Bible, snapshots)
+    if (options.writingData) {
+      const writingJson = JSON.stringify(options.writingData, null, 2);
+      totalBytes += Buffer.byteLength(writingJson, 'utf-8');
+      await fs.writeFile(path.join(tmpDir, 'writing.json'), writingJson, 'utf-8');
+    }
 
     // 3. Copy album cover photos themselves
     const coverFiles = await collectCoverPhotos(options.dataDir);
@@ -365,6 +380,12 @@ export async function createFullBackupSnapshot(options: {
       options.calendarData.musicAlbumCovers ?? {}
     ).length;
 
+    const writingProjectsCount = options.writingData?.projects.length ?? 0;
+    const writingWordsCount = (options.writingData?.scenes ?? []).reduce(
+      (sum, sc) => sum + (sc.wordCount || 0),
+      0
+    );
+
     const manifest: BackupManifest = {
       id,
       createdAt: new Date().toISOString(),
@@ -377,6 +398,8 @@ export async function createFullBackupSnapshot(options: {
       musicMarkdownCount: mdFiles.length,
       photoLinksCount,
       photoFilesCount: coverFiles.length,
+      writingProjectsCount,
+      writingWordsCount,
       totalBytes,
     };
 
@@ -407,6 +430,7 @@ export async function createFullBackupSnapshot(options: {
 export interface RestoredSnapshotAssets {
   calendarPayload: Partial<CalendarStore>;
   settingsPayload?: Partial<AppSettings>;
+  writingPayload?: Partial<WritingStore>;
   restoredMdCount: number;
   restoredPhotoCount: number;
 }
@@ -447,6 +471,17 @@ export async function readAndRestoreSnapshotAssets(options: {
       settingsPayload = JSON.parse(settingsRaw) as Partial<AppSettings>;
     } catch {
       // optional
+    }
+
+    let writingPayload: Partial<WritingStore> | undefined;
+    try {
+      const writingRaw = await fs.readFile(
+        path.join(snapshotDir, 'writing.json'),
+        'utf-8'
+      );
+      writingPayload = JSON.parse(writingRaw) as Partial<WritingStore>;
+    } catch {
+      // optional for older backups
     }
 
     // Restore cover photos to dataDir/music-covers
@@ -506,6 +541,7 @@ export async function readAndRestoreSnapshotAssets(options: {
     return {
       calendarPayload,
       settingsPayload,
+      writingPayload,
       restoredMdCount,
       restoredPhotoCount,
     };
@@ -531,12 +567,14 @@ export interface PortableFullBundle {
   settings: AppSettings;
   musicVaultFiles: Array<{ relativePath: string; content: string }>;
   musicCovers: Array<{ fileName: string; mime: string; base64: string }>;
+  writingStore?: WritingStore;
 }
 
 export async function buildPortableFullBundle(
   dataDir: string,
   calendarData: CalendarStore,
-  settingsData: AppSettings
+  settingsData: AppSettings,
+  writingData?: WritingStore
 ): Promise<PortableFullBundle> {
   const coverFiles = await collectCoverPhotos(dataDir);
   const vaultRoot = sanitizeBackupPath(calendarData.musicVaultPath);
@@ -575,6 +613,7 @@ export async function buildPortableFullBundle(
       mime: c.mime,
       base64: c.buffer.toString('base64'),
     })),
+    ...(writingData ? { writingStore: writingData } : {}),
   };
 }
 

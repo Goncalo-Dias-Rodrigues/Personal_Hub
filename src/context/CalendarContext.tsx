@@ -193,6 +193,14 @@ interface CalendarContextValue {
   setShowDueTasksOnCalendar: (val: boolean) => void;
   goToToday: () => void;
   navigatePeriod: (delta: -1 | 1) => void;
+  showToast: (
+    message: string,
+    options?: {
+      tone?: 'neutral' | 'error';
+      undoLabel?: string;
+      onUndo?: () => Promise<void> | void;
+    }
+  ) => void;
   dismissToast: () => void;
   reload: () => Promise<void>;
   createEvent: (input: EventDraftInput) => Promise<CalendarEvent>;
@@ -1471,6 +1479,7 @@ export function CalendarProvider({ children }: { children: React.ReactNode }) {
       setShowDueTasksOnCalendar,
       goToToday,
       navigatePeriod,
+      showToast,
       dismissToast,
       reload,
       createEvent,
@@ -1535,6 +1544,7 @@ export function CalendarProvider({ children }: { children: React.ReactNode }) {
       updateSettings,
       goToToday,
       navigatePeriod,
+      showToast,
       dismissToast,
       reload,
       createEvent,
