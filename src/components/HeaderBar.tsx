@@ -21,6 +21,10 @@ import type {
 } from '../types/calendar';
 import { formatPeriodTitle } from '../utils/dateUtils';
 import { isDecemberMonth, type RewindKind } from '../utils/rewindStats';
+import {
+  WORKSPACE_TAB_LABELS,
+  normalizeModeTabOrder,
+} from '../utils/taskMode';
 import { AppLogo } from './AppLogo';
 
 interface TempoDesktopBridge {
@@ -54,25 +58,20 @@ interface ModeTabDef {
   featured?: boolean;
 }
 
-const WORK_MODE_TABS: ModeTabDef[] = [
-  { id: 'dashboard', label: 'Dashboard', featured: true },
-  { id: 'calendar', label: 'Calendar' },
-  { id: 'tasks', label: 'Tasks' },
-  { id: 'board', label: 'Board' },
-  { id: 'sprints', label: 'Sprints' },
-  { id: 'experiments', label: 'Experiments' },
-];
-
-const HOBBY_MODE_TABS: ModeTabDef[] = [
-  { id: 'dashboard', label: 'Dashboard', featured: true },
-  { id: 'calendar', label: 'Calendar' },
-  { id: 'tasks', label: 'Tasks' },
-  { id: 'music', label: 'Music' },
-  { id: 'writing', label: 'Writing' },
-];
-
-function getTabsForMode(mode: AppMode): ModeTabDef[] {
-  return mode === 'hobby' ? HOBBY_MODE_TABS : WORK_MODE_TABS;
+function getTabsForMode(
+  mode: AppMode,
+  workTabOrder?: readonly string[] | null,
+  hobbyTabOrder?: readonly string[] | null
+): ModeTabDef[] {
+  const orderedIds = normalizeModeTabOrder(
+    mode,
+    mode === 'hobby' ? hobbyTabOrder : workTabOrder
+  );
+  return orderedIds.map((id) => ({
+    id,
+    label: WORKSPACE_TAB_LABELS[id],
+    featured: id === 'dashboard',
+  }));
 }
 
 const CALENDAR_VIEWS: { id: CalendarViewMode; label: string }[] = [
@@ -100,6 +99,7 @@ export function HeaderBar({
     navigatePeriod,
     showDueTasksOnCalendar,
     setShowDueTasksOnCalendar,
+    settings,
   } = useCalendar();
 
   const showDecemberRewind = isDecemberMonth();
@@ -108,7 +108,11 @@ export function HeaderBar({
   const [isMaximized, setIsMaximized] = useState(false);
   const [appVersion, setAppVersion] = useState('');
   const [readyUpdateVersion, setReadyUpdateVersion] = useState<string | null>(null);
+  const [compactActions, setCompactActions] = useState(false);
 
+  const headerRef = useRef<HTMLElement | null>(null);
+  const leftZoneRef = useRef<HTMLDivElement | null>(null);
+  const expandedActionsMeasureRef = useRef<HTMLDivElement | null>(null);
   const navRef = useRef<HTMLElement | null>(null);
   const tabRefs = useRef<Partial<Record<AppWorkspaceMode, HTMLButtonElement | null>>>({});
   const [indicatorStyle, setIndicatorStyle] = useState<{
@@ -127,7 +131,23 @@ export function HeaderBar({
   } | null>(null);
   const prevTabRef = useRef<AppWorkspaceMode>(workspaceMode);
 
-  const activeTabs = useMemo(() => getTabsForMode(appMode), [appMode]);
+  const activeTabs = useMemo(
+    () => getTabsForMode(appMode, settings.workTabOrder, settings.hobbyTabOrder),
+    [appMode, settings.workTabOrder, settings.hobbyTabOrder]
+  );
+
+  const primaryCreateLabel = useMemo(() => {
+    if (workspaceMode === 'calendar' || workspaceMode === 'dashboard') {
+      return 'New Event';
+    }
+    if (workspaceMode === 'music') return 'New Album';
+    if (workspaceMode === 'writing') return 'New Story';
+    if (workspaceMode === 'experiments') return 'New Pact';
+    if (workspaceMode === 'sheets') return 'New Movement';
+    return appMode === 'hobby' ? 'New Hobby Task' : 'New Task';
+  }, [workspaceMode, appMode]);
+
+  const rewindLabel = workspaceMode === 'music' ? 'Music Rewind' : 'Rewind';
 
   useEffect(() => {
     if (prevModeRef.current !== appMode) {
@@ -171,15 +191,81 @@ export function HeaderBar({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspaceMode, appMode, activeTabs]);
 
-  useEffect(() => {
+  const evaluateActionCompaction = useCallback(() => {
+    const headerEl = headerRef.current;
+    const leftEl = leftZoneRef.current;
     const navEl = navRef.current;
-    if (!navEl || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => {
-      syncIndicator(false);
-    });
-    ro.observe(navEl);
-    return () => ro.disconnect();
-  }, [syncIndicator, appMode]);
+    const measureEl = expandedActionsMeasureRef.current;
+    if (!headerEl || !leftEl || !navEl || !measureEl) return;
+
+    const style = window.getComputedStyle(headerEl);
+    const padLeft = parseFloat(style.paddingLeft) || 0;
+    const padRight = parseFloat(style.paddingRight) || 0;
+    const columnGap = parseFloat(style.columnGap) || 20;
+
+    const availableWidth = headerEl.clientWidth - padLeft - padRight;
+    const leftWidth = leftEl.offsetWidth;
+    const navWidth = Math.max(navEl.offsetWidth, navEl.scrollWidth) + 4;
+    const expandedActionsWidth = measureEl.offsetWidth;
+
+    const tabBarReachesButtons =
+      leftWidth + columnGap + navWidth + columnGap + expandedActionsWidth >=
+      availableWidth;
+
+    setCompactActions((prev) =>
+      prev === tabBarReachesButtons ? prev : tabBarReachesButtons
+    );
+  }, []);
+
+  const isCubeAnimating = cubeAnim !== null;
+
+  useLayoutEffect(() => {
+    evaluateActionCompaction();
+  }, [
+    evaluateActionCompaction,
+    activeTabs,
+    showDecemberRewind,
+    primaryCreateLabel,
+    rewindLabel,
+    isCubeAnimating,
+  ]);
+
+  useEffect(() => {
+    const headerEl = headerRef.current;
+    const navEl = navRef.current;
+    if (!headerEl) return;
+
+    let cancelled = false;
+    const run = () => {
+      if (!cancelled) evaluateActionCompaction();
+    };
+
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(() => {
+        syncIndicator(false);
+        run();
+      });
+      ro.observe(headerEl);
+      if (navEl) ro.observe(navEl);
+      if (leftZoneRef.current) ro.observe(leftZoneRef.current);
+      if (expandedActionsMeasureRef.current) {
+        ro.observe(expandedActionsMeasureRef.current);
+      }
+    } else {
+      window.addEventListener('resize', run);
+    }
+
+    if (typeof document !== 'undefined' && 'fonts' in document) {
+      void document.fonts.ready.then(run);
+    }
+
+    return () => {
+      cancelled = true;
+      ro?.disconnect();
+      window.removeEventListener('resize', run);
+    };
+  }, [syncIndicator, evaluateActionCompaction, appMode, isCubeAnimating]);
 
   useEffect(() => {
     if (!desktop?.isDesktop) return;
@@ -251,8 +337,14 @@ export function HeaderBar({
       )}
 
       {/* Top Bar Contract: Left-anchored stationary tabs cleanly separated from the Tempo brand switcher */}
-      <header className="h-14 px-4 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-5 lg:gap-7">
-        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+      <header
+        ref={headerRef}
+        className="relative h-14 px-4 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-5 lg:gap-7"
+      >
+        <div
+          ref={leftZoneRef}
+          className="flex items-center gap-2 sm:gap-2.5 shrink-0"
+        >
           <button
             type="button"
             onClick={onToggleSidebar}
@@ -328,7 +420,11 @@ export function HeaderBar({
                 className="pointer-events-none absolute inset-0 flex items-center justify-start tempo-cube-exit-down"
               >
                 <div className="flex items-center gap-1 lg:gap-1.5 p-1 rounded-xl bg-[#090D16] border border-white/[0.06] shrink-0">
-                  {getTabsForMode(cubeAnim.exitingMode).map((tab) => {
+                  {getTabsForMode(
+                    cubeAnim.exitingMode,
+                    settings.workTabOrder,
+                    settings.hobbyTabOrder
+                  ).map((tab) => {
                     const wasActive = cubeAnim.exitingTab === tab.id;
                     return (
                       <span
@@ -417,39 +513,38 @@ export function HeaderBar({
               onClick={() =>
                 onOpenRewind(workspaceMode === 'music' ? 'music' : 'general')
               }
+              aria-label={
+                workspaceMode === 'music'
+                  ? 'Open Music Rewind (December)'
+                  : 'Open Tempo Rewind (December)'
+              }
               title={
                 workspaceMode === 'music'
                   ? 'Open Music Rewind (December)'
                   : 'Open Tempo Rewind (December)'
               }
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-blue-200 bg-[#141C2B] hover:bg-[#1C273C] border border-blue-500/35 transition-colors whitespace-nowrap shrink-0"
+              className={`inline-flex items-center justify-center rounded-lg text-xs font-medium text-blue-200 bg-[#141C2B] hover:bg-[#1C273C] border border-blue-500/35 transition-colors whitespace-nowrap shrink-0 ${
+                compactActions ? 'p-2' : 'gap-1.5 px-3 py-2'
+              }`}
             >
-              <History size={14} className="shrink-0" />
-              <span>
-                {workspaceMode === 'music' ? 'Music Rewind' : 'Rewind'}
-              </span>
+              <History size={compactActions ? 15 : 14} className="shrink-0" />
+              {!compactActions && <span>{rewindLabel}</span>}
             </button>
           )}
 
           <button
             type="button"
             onClick={onPrimaryCreate}
-            className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 transition-colors whitespace-nowrap min-w-0"
+            aria-label={primaryCreateLabel}
+            title={primaryCreateLabel}
+            className={`inline-flex items-center justify-center rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 border border-transparent transition-colors whitespace-nowrap shrink-0 ${
+              compactActions ? 'p-2' : 'gap-1.5 px-3 sm:px-4 py-2 min-w-0'
+            }`}
           >
             <Plus size={15} className="shrink-0" />
-            <span className="truncate">
-              {workspaceMode === 'calendar' || workspaceMode === 'dashboard'
-                ? 'New Event'
-                : workspaceMode === 'music'
-                  ? 'New Album'
-                  : workspaceMode === 'writing'
-                    ? 'New Story'
-                    : workspaceMode === 'experiments'
-                      ? 'New Pact'
-                      : appMode === 'hobby'
-                        ? 'New Hobby Task'
-                        : 'New Task'}
-            </span>
+            {!compactActions && (
+              <span className="truncate">{primaryCreateLabel}</span>
+            )}
           </button>
 
           <button
@@ -461,6 +556,27 @@ export function HeaderBar({
           >
             <Settings size={15} />
           </button>
+        </div>
+
+        {/* Hidden non-interactive mirror of expanded action buttons to measure exact threshold without flicker */}
+        <div
+          ref={expandedActionsMeasureRef}
+          aria-hidden="true"
+          className="pointer-events-none invisible absolute left-0 top-0 flex items-center gap-2 whitespace-nowrap select-none"
+        >
+          {showDecemberRewind && (
+            <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border border-blue-500/35">
+              <History size={14} className="shrink-0" />
+              <span>{rewindLabel}</span>
+            </span>
+          )}
+          <span className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg text-xs font-semibold border border-transparent">
+            <Plus size={15} className="shrink-0" />
+            <span>{primaryCreateLabel}</span>
+          </span>
+          <span className="p-2 rounded-lg border border-white/[0.08]">
+            <Settings size={15} />
+          </span>
         </div>
       </header>
 

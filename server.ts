@@ -22,6 +22,11 @@ import type {
   PactCheckInStatus,
   RecurrenceFrequency,
   RecurrenceRule,
+  SheetAccountLocation,
+  SheetMovement,
+  SheetMovementType,
+  SheetRecurringRule,
+  SheetSavingsGoal,
   Sprint,
   SprintStatus,
   StoryBibleCard,
@@ -37,6 +42,7 @@ import type {
   WritingSceneStatus,
   WritingSnapshot,
 } from './src/types/calendar.ts';
+import { normalizeModeTabOrder } from './src/utils/taskMode.ts';
 import {
   DEFAULT_MUSIC_VAULT_PATH,
   initializeMusicVaultStructure,
@@ -72,6 +78,20 @@ import {
   sanitizeWritingStore,
   validateCreateProjectPayload,
 } from './writingStore.ts';
+import {
+  LocalSheetsStore,
+  applyFinanceImportToStore,
+  buildFinanceExportPayload,
+  parseFinanceImportInput,
+  previewFinanceImport,
+  sanitizeSheetsStore,
+} from './sheetsStore.ts';
+import {
+  findMissingRecurringOccurrences,
+  getCurrentMonthKey,
+  normalizeMonthKey,
+  roundEur,
+} from './src/utils/sheetsEngine.ts';
 
 dotenv.config();
 
@@ -823,6 +843,30 @@ function sanitizeSettings(raw: unknown, fallback?: AppSettings): AppSettings {
     backupFolderPath = cleanBackup || undefined;
   }
 
+  let workTabOrder = base.workTabOrder
+    ? normalizeModeTabOrder('work', base.workTabOrder)
+    : normalizeModeTabOrder('work');
+  if (obj.workTabOrder === null) {
+    workTabOrder = normalizeModeTabOrder('work');
+  } else if (Array.isArray(obj.workTabOrder)) {
+    workTabOrder = normalizeModeTabOrder(
+      'work',
+      obj.workTabOrder.filter((v): v is string => typeof v === 'string')
+    );
+  }
+
+  let hobbyTabOrder = base.hobbyTabOrder
+    ? normalizeModeTabOrder('hobby', base.hobbyTabOrder)
+    : normalizeModeTabOrder('hobby');
+  if (obj.hobbyTabOrder === null) {
+    hobbyTabOrder = normalizeModeTabOrder('hobby');
+  } else if (Array.isArray(obj.hobbyTabOrder)) {
+    hobbyTabOrder = normalizeModeTabOrder(
+      'hobby',
+      obj.hobbyTabOrder.filter((v): v is string => typeof v === 'string')
+    );
+  }
+
   return {
     themeId,
     hobbyThemeId,
@@ -832,6 +876,8 @@ function sanitizeSettings(raw: unknown, fallback?: AppSettings): AppSettings {
     showEarlyHours,
     experimentsVisualMode,
     autoBackupOnClose,
+    workTabOrder,
+    hobbyTabOrder,
     ...(backupFolderPath ? { backupFolderPath } : {}),
     updatedAt:
       typeof obj.updatedAt === 'string' && obj.updatedAt
@@ -920,10 +966,12 @@ export async function startServer(options: ServerOptions = {}): Promise<{
   const store = new LocalCalendarStore(options.dataDir);
   const settingsStore = new LocalSettingsStore(options.dataDir);
   const writingStore = new LocalWritingStore(options.dataDir);
+  const sheetsStore = new LocalSheetsStore(options.dataDir);
   await Promise.all([
     store.ensureInitialized(),
     settingsStore.ensureInitialized(),
     writingStore.ensureInitialized(),
+    sheetsStore.ensureInitialized(),
   ]);
   const coversDir = assertInsideDir(
     store.getDataDir(),
@@ -933,12 +981,15 @@ export async function startServer(options: ServerOptions = {}): Promise<{
   const jsonStandard = express.json({ limit: '2mb' });
   const jsonWriting = express.json({ limit: '6mb' });
   const jsonCoverUpload = express.json({ limit: '10mb' });
+  const jsonSheetsImport = express.json({ limit: '15mb' });
   const jsonBundleImport = express.json({ limit: '50mb' });
   app.use((req, res, next) => {
     if (req.path === '/api/music/albums/cover' && req.method === 'POST') {
       jsonCoverUpload(req, res, next);
     } else if (req.path === '/api/import' && req.method === 'POST') {
       jsonBundleImport(req, res, next);
+    } else if (req.path.startsWith('/api/sheets/import') && req.method === 'POST') {
+      jsonSheetsImport(req, res, next);
     } else if (req.path.startsWith('/api/writing')) {
       jsonWriting(req, res, next);
     } else {
@@ -3070,19 +3121,658 @@ export async function startServer(options: ServerOptions = {}): Promise<{
     }
   });
 
+  // --- FINANCE SHEETS API (Work Mode) ---
+
+  const VALID_SHEET_TYPES: ReadonlySet<SheetMovementType> = new Set([
+    'income',
+    'expense',
+    'transfer',
+    'reserve',
+  ]);
+
+  app.get('/api/sheets', async (_req: Request, res: Response) => {
+    try {
+      // Automatically materialize any due monthly recurring occurrences when months arrive
+      const currentMonth = getCurrentMonthKey();
+      const data = await sheetsStore.mutate((current) => {
+        const missing = findMissingRecurringOccurrences(current, currentMonth);
+        if (missing.length === 0) {
+          return { store: current, result: current };
+        }
+        const nextStore = {
+          ...current,
+          movements: [...current.movements, ...missing],
+        };
+        return { store: nextStore, result: nextStore };
+      });
+      res.json(data);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to load sheets store',
+      });
+    }
+  });
+
+  app.put('/api/sheets/config', async (req: Request, res: Response) => {
+    try {
+      const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+      const updated = await sheetsStore.mutate((current) => {
+        const startMonth =
+          body.startMonth !== undefined
+            ? normalizeMonthKey(String(body.startMonth)) ?? current.configuration.startMonth
+            : current.configuration.startMonth;
+        const extraFutureMonths =
+          body.extraFutureMonths !== undefined && Number.isFinite(Number(body.extraFutureMonths))
+            ? Math.max(0, Math.min(36, Math.round(Number(body.extraFutureMonths))))
+            : current.configuration.extraFutureMonths;
+        const lowBalanceThresholdEur =
+          body.lowBalanceThresholdEur !== undefined && Number.isFinite(Number(body.lowBalanceThresholdEur))
+            ? Math.max(0, Math.min(1_000_000, roundEur(Number(body.lowBalanceThresholdEur))))
+            : current.configuration.lowBalanceThresholdEur;
+
+        const nextStore = {
+          ...current,
+          configuration: {
+            ...current.configuration,
+            startMonth,
+            extraFutureMonths,
+            lowBalanceThresholdEur,
+          },
+        };
+        return { store: nextStore, result: nextStore };
+      });
+      res.json(updated);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to update sheet settings' });
+    }
+  });
+
+  app.post('/api/sheets/locations', async (req: Request, res: Response) => {
+    try {
+      const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+      const name = sanitizeText(body.name, 80);
+      if (!name) throw new Error('Account name is required');
+      const initialBalanceEur = Number.isFinite(Number(body.initialBalanceEur))
+        ? roundEur(Number(body.initialBalanceEur))
+        : 0;
+      const updated = await sheetsStore.mutate((current) => {
+        const now = new Date().toISOString();
+        const maxOrder = current.locations.reduce((m, l) => Math.max(m, l.order), -1);
+        const created: SheetAccountLocation = {
+          id: `loc-${crypto.randomUUID()}`,
+          name,
+          initialBalanceEur,
+          archived: false,
+          order: maxOrder + 1,
+          createdAt: now,
+          updatedAt: now,
+        };
+        const nextStore = { ...current, locations: [...current.locations, created] };
+        return { store: nextStore, result: nextStore };
+      });
+      res.status(201).json(updated);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to create account' });
+    }
+  });
+
+  app.put('/api/sheets/locations/:id', async (req: Request, res: Response) => {
+    try {
+      const id = String(req.params.id ?? '').trim();
+      const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+      const updated = await sheetsStore.mutate((current) => {
+        const idx = current.locations.findIndex((l) => l.id === id);
+        if (idx === -1) throw new Error('Account not found');
+        const prev = current.locations[idx];
+        const next: SheetAccountLocation = {
+          ...prev,
+          name: body.name !== undefined ? sanitizeText(body.name, 80) || prev.name : prev.name,
+          initialBalanceEur:
+            body.initialBalanceEur !== undefined && Number.isFinite(Number(body.initialBalanceEur))
+              ? roundEur(Number(body.initialBalanceEur))
+              : prev.initialBalanceEur,
+          archived: typeof body.archived === 'boolean' ? body.archived : prev.archived,
+          order:
+            body.order !== undefined && Number.isFinite(Number(body.order))
+              ? Number(body.order)
+              : prev.order,
+          updatedAt: new Date().toISOString(),
+        };
+        const locations = [...current.locations];
+        locations[idx] = next;
+        const nextStore = { ...current, locations };
+        return { store: nextStore, result: nextStore };
+      });
+      res.json(updated);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to update account' });
+    }
+  });
+
+  app.delete('/api/sheets/locations/:id', async (req: Request, res: Response) => {
+    try {
+      const id = String(req.params.id ?? '').trim();
+      const updated = await sheetsStore.mutate((current) => {
+        const activeCount = current.locations.filter((l) => !l.archived).length;
+        const target = current.locations.find((l) => l.id === id);
+        if (!target) throw new Error('Account not found');
+        if (!target.archived && activeCount <= 1) {
+          throw new Error('At least one active account is required');
+        }
+        const usedInMovements = current.movements.some(
+          (m) => m.locationId === id || m.toLocationId === id
+        );
+        const locations = usedInMovements
+          ? current.locations.map((l) => (l.id === id ? { ...l, archived: true } : l))
+          : current.locations.filter((l) => l.id !== id);
+        const nextStore = { ...current, locations };
+        return { store: nextStore, result: nextStore };
+      });
+      res.json(updated);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to remove account' });
+    }
+  });
+
+  app.post('/api/sheets/goals', async (req: Request, res: Response) => {
+    try {
+      const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+      const name = sanitizeText(body.name, 80);
+      if (!name) throw new Error('Goal name is required');
+      const initialBalanceEur = Number.isFinite(Number(body.initialBalanceEur))
+        ? roundEur(Number(body.initialBalanceEur))
+        : 0;
+      const targetRaw =
+        body.targetEur === null || body.targetEur === undefined || body.targetEur === ''
+          ? null
+          : Number(body.targetEur);
+      const targetEur =
+        targetRaw !== null && Number.isFinite(targetRaw) && targetRaw > 0
+          ? roundEur(targetRaw)
+          : null;
+
+      const updated = await sheetsStore.mutate((current) => {
+        const now = new Date().toISOString();
+        const maxOrder = current.goals.reduce((m, g) => Math.max(m, g.order), -1);
+        const created: SheetSavingsGoal = {
+          id: `goal-${crypto.randomUUID()}`,
+          name,
+          initialBalanceEur,
+          targetEur,
+          isDefaultFree: false,
+          archived: false,
+          order: maxOrder + 1,
+          createdAt: now,
+          updatedAt: now,
+        };
+        const nextStore = { ...current, goals: [...current.goals, created] };
+        return { store: nextStore, result: nextStore };
+      });
+      res.status(201).json(updated);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to create goal' });
+    }
+  });
+
+  app.put('/api/sheets/goals/:id', async (req: Request, res: Response) => {
+    try {
+      const id = String(req.params.id ?? '').trim();
+      const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+      const updated = await sheetsStore.mutate((current) => {
+        const idx = current.goals.findIndex((g) => g.id === id);
+        if (idx === -1) throw new Error('Goal not found');
+        const prev = current.goals[idx];
+        const targetEur =
+          body.targetEur === undefined
+            ? prev.targetEur
+            : body.targetEur === null || body.targetEur === ''
+              ? null
+              : Number.isFinite(Number(body.targetEur)) && Number(body.targetEur) > 0
+                ? roundEur(Number(body.targetEur))
+                : null;
+        const next: SheetSavingsGoal = {
+          ...prev,
+          name:
+            prev.isDefaultFree
+              ? prev.name
+              : body.name !== undefined
+                ? sanitizeText(body.name, 80) || prev.name
+                : prev.name,
+          initialBalanceEur:
+            body.initialBalanceEur !== undefined && Number.isFinite(Number(body.initialBalanceEur))
+              ? roundEur(Number(body.initialBalanceEur))
+              : prev.initialBalanceEur,
+          targetEur: prev.isDefaultFree ? null : targetEur,
+          archived: prev.isDefaultFree
+            ? false
+            : typeof body.archived === 'boolean'
+              ? body.archived
+              : prev.archived,
+          order:
+            body.order !== undefined && Number.isFinite(Number(body.order))
+              ? Number(body.order)
+              : prev.order,
+          updatedAt: new Date().toISOString(),
+        };
+        const goals = [...current.goals];
+        goals[idx] = next;
+        const nextStore = { ...current, goals };
+        return { store: nextStore, result: nextStore };
+      });
+      res.json(updated);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to update goal' });
+    }
+  });
+
+  app.delete('/api/sheets/goals/:id', async (req: Request, res: Response) => {
+    try {
+      const id = String(req.params.id ?? '').trim();
+      const updated = await sheetsStore.mutate((current) => {
+        const target = current.goals.find((g) => g.id === id);
+        if (!target) throw new Error('Goal not found');
+        if (target.isDefaultFree) throw new Error('The Free envelope cannot be deleted');
+        const usedInMovements = current.movements.some(
+          (m) => m.goalId === id || m.toGoalId === id
+        );
+        const goals = usedInMovements
+          ? current.goals.map((g) => (g.id === id ? { ...g, archived: true } : g))
+          : current.goals.filter((g) => g.id !== id);
+        const nextStore = { ...current, goals };
+        return { store: nextStore, result: nextStore };
+      });
+      res.json(updated);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to remove goal' });
+    }
+  });
+
+  app.post('/api/sheets/movements', async (req: Request, res: Response) => {
+    try {
+      const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+      const date = typeof body.date === 'string' && isValidDateString(body.date) ? body.date : '';
+      if (!date) throw new Error('Valid YYYY-MM-DD date is required');
+      const type = VALID_SHEET_TYPES.has(body.type as SheetMovementType)
+        ? (body.type as SheetMovementType)
+        : 'expense';
+      const amountEur = Number.isFinite(Number(body.amountEur))
+        ? Math.max(0, roundEur(Math.abs(Number(body.amountEur))))
+        : 0;
+      if (amountEur <= 0) throw new Error('Amount must be greater than €0.00');
+      const description = sanitizeText(body.description, 220);
+
+      const updated = await sheetsStore.mutate((current) => {
+        const now = new Date().toISOString();
+        const freeGoalId = current.goals.find((g) => g.isDefaultFree)?.id ?? current.goals[0].id;
+        const locationId = sanitizeText(body.locationId, 80);
+        const toLocationId = sanitizeText(body.toLocationId, 80) || undefined;
+        const goalId = sanitizeText(body.goalId, 80) || freeGoalId;
+        const toGoalId = sanitizeText(body.toGoalId, 80) || undefined;
+
+        const created: SheetMovement = {
+          id: `mov-${crypto.randomUUID()}`,
+          date,
+          type,
+          description,
+          amountEur,
+          locationId,
+          ...(type === 'transfer' && toLocationId ? { toLocationId } : {}),
+          goalId,
+          ...(type === 'reserve' && toGoalId ? { toGoalId } : {}),
+          createdAt: now,
+          updatedAt: now,
+        };
+        const nextStore = { ...current, movements: [created, ...current.movements] };
+        return { store: nextStore, result: nextStore };
+      });
+      res.status(201).json(updated);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to save movement' });
+    }
+  });
+
+  app.put('/api/sheets/movements/:id', async (req: Request, res: Response) => {
+    try {
+      const id = String(req.params.id ?? '').trim();
+      const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+      const updated = await sheetsStore.mutate((current) => {
+        const idx = current.movements.findIndex((m) => m.id === id);
+        if (idx === -1) throw new Error('Movement not found');
+        const prev = current.movements[idx];
+        const freeGoalId = current.goals.find((g) => g.isDefaultFree)?.id ?? current.goals[0].id;
+        const nextType =
+          body.type !== undefined && VALID_SHEET_TYPES.has(body.type as SheetMovementType)
+            ? (body.type as SheetMovementType)
+            : prev.type;
+        const nextDate =
+          body.date !== undefined
+            ? isValidDateString(body.date)
+              ? body.date
+              : (() => {
+                  throw new Error('Valid YYYY-MM-DD date is required');
+                })()
+            : prev.date;
+        const nextAmount =
+          body.amountEur !== undefined
+            ? Number.isFinite(Number(body.amountEur)) && Number(body.amountEur) > 0
+              ? roundEur(Math.abs(Number(body.amountEur)))
+              : (() => {
+                  throw new Error('Amount must be greater than €0.00');
+                })()
+            : prev.amountEur;
+
+        const next: SheetMovement = {
+          ...prev,
+          date: nextDate,
+          type: nextType,
+          description:
+            body.description !== undefined
+              ? sanitizeText(body.description, 220)
+              : prev.description,
+          amountEur: nextAmount,
+          locationId:
+            body.locationId !== undefined
+              ? sanitizeText(body.locationId, 80)
+              : prev.locationId,
+          toLocationId:
+            nextType === 'transfer'
+              ? body.toLocationId !== undefined
+                ? sanitizeText(body.toLocationId, 80) || undefined
+                : prev.toLocationId
+              : undefined,
+          goalId:
+            body.goalId !== undefined
+              ? sanitizeText(body.goalId, 80) || freeGoalId
+              : prev.goalId || freeGoalId,
+          toGoalId:
+            nextType === 'reserve'
+              ? body.toGoalId !== undefined
+                ? sanitizeText(body.toGoalId, 80) || undefined
+                : prev.toGoalId
+              : undefined,
+          updatedAt: new Date().toISOString(),
+        };
+        const movements = [...current.movements];
+        movements[idx] = next;
+        const nextStore = { ...current, movements };
+        return { store: nextStore, result: nextStore };
+      });
+      res.json(updated);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to update movement' });
+    }
+  });
+
+  app.delete('/api/sheets/movements/:id', async (req: Request, res: Response) => {
+    try {
+      const id = String(req.params.id ?? '').trim();
+      const updated = await sheetsStore.mutate((current) => {
+        const target = current.movements.find((m) => m.id === id);
+        if (!target) throw new Error('Movement not found');
+        const dismissed = new Set(current.dismissedRecurringKeys);
+        if (target.recurringRuleId && target.recurringMonth) {
+          dismissed.add(`${target.recurringRuleId}::${target.recurringMonth}`);
+        }
+        const nextStore = {
+          ...current,
+          movements: current.movements.filter((m) => m.id !== id),
+          dismissedRecurringKeys: Array.from(dismissed).slice(-5000),
+        };
+        return { store: nextStore, result: nextStore };
+      });
+      res.json(updated);
+    } catch (err) {
+      res.status(404).json({ error: err instanceof Error ? err.message : 'Movement not found' });
+    }
+  });
+
+  app.post('/api/sheets/recurring', async (req: Request, res: Response) => {
+    try {
+      const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+      const type = VALID_SHEET_TYPES.has(body.type as SheetMovementType)
+        ? (body.type as SheetMovementType)
+        : 'expense';
+      const amountEur = Number.isFinite(Number(body.amountEur))
+        ? Math.max(0, roundEur(Math.abs(Number(body.amountEur))))
+        : 0;
+      if (amountEur <= 0) throw new Error('Amount must be greater than €0.00');
+      const description = sanitizeText(body.description, 220) || 'Monthly recurring entry';
+      const dayOfMonth = Number.isFinite(Number(body.dayOfMonth))
+        ? Math.max(1, Math.min(28, Math.round(Number(body.dayOfMonth))))
+        : 1;
+      const startMonth =
+        normalizeMonthKey(String(body.startMonth ?? '')) ?? getCurrentMonthKey();
+      const endMonth = normalizeMonthKey(String(body.endMonth ?? '')) ?? undefined;
+
+      const updated = await sheetsStore.mutate((current) => {
+        const now = new Date().toISOString();
+        const freeGoalId = current.goals.find((g) => g.isDefaultFree)?.id ?? current.goals[0].id;
+        const rule: SheetRecurringRule = {
+          id: `rec-${crypto.randomUUID()}`,
+          active: typeof body.active === 'boolean' ? body.active : true,
+          dayOfMonth,
+          type,
+          description,
+          amountEur,
+          locationId: sanitizeText(body.locationId, 80) || current.locations[0].id,
+          ...(type === 'transfer' && sanitizeText(body.toLocationId, 80)
+            ? { toLocationId: sanitizeText(body.toLocationId, 80) }
+            : {}),
+          goalId: sanitizeText(body.goalId, 80) || freeGoalId,
+          ...(type === 'reserve' && sanitizeText(body.toGoalId, 80)
+            ? { toGoalId: sanitizeText(body.toGoalId, 80) }
+            : {}),
+          startMonth,
+          ...(endMonth ? { endMonth } : {}),
+          createdAt: now,
+          updatedAt: now,
+        };
+        const withRule = { ...current, recurringRules: [rule, ...current.recurringRules] };
+        const materialized =
+          body.applyNow !== false
+            ? findMissingRecurringOccurrences(withRule, getCurrentMonthKey())
+            : [];
+        const nextStore = {
+          ...withRule,
+          movements: [...materialized, ...withRule.movements],
+        };
+        return { store: nextStore, result: nextStore };
+      });
+      res.status(201).json(updated);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to create recurring rule' });
+    }
+  });
+
+  app.put('/api/sheets/recurring/:id', async (req: Request, res: Response) => {
+    try {
+      const id = String(req.params.id ?? '').trim();
+      const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+      const updated = await sheetsStore.mutate((current) => {
+        const idx = current.recurringRules.findIndex((r) => r.id === id);
+        if (idx === -1) throw new Error('Recurring rule not found');
+        const prev = current.recurringRules[idx];
+        const nextType =
+          body.type !== undefined && VALID_SHEET_TYPES.has(body.type as SheetMovementType)
+            ? (body.type as SheetMovementType)
+            : prev.type;
+        const next: SheetRecurringRule = {
+          ...prev,
+          active: typeof body.active === 'boolean' ? body.active : prev.active,
+          dayOfMonth:
+            body.dayOfMonth !== undefined && Number.isFinite(Number(body.dayOfMonth))
+              ? Math.max(1, Math.min(28, Math.round(Number(body.dayOfMonth))))
+              : prev.dayOfMonth,
+          type: nextType,
+          description:
+            body.description !== undefined
+              ? sanitizeText(body.description, 220) || prev.description
+              : prev.description,
+          amountEur:
+            body.amountEur !== undefined && Number.isFinite(Number(body.amountEur)) && Number(body.amountEur) > 0
+              ? roundEur(Math.abs(Number(body.amountEur)))
+              : prev.amountEur,
+          locationId:
+            body.locationId !== undefined
+              ? sanitizeText(body.locationId, 80) || prev.locationId
+              : prev.locationId,
+          toLocationId:
+            nextType === 'transfer'
+              ? body.toLocationId !== undefined
+                ? sanitizeText(body.toLocationId, 80) || undefined
+                : prev.toLocationId
+              : undefined,
+          goalId:
+            body.goalId !== undefined
+              ? sanitizeText(body.goalId, 80) || prev.goalId
+              : prev.goalId,
+          toGoalId:
+            nextType === 'reserve'
+              ? body.toGoalId !== undefined
+                ? sanitizeText(body.toGoalId, 80) || undefined
+                : prev.toGoalId
+              : undefined,
+          startMonth:
+            body.startMonth !== undefined
+              ? normalizeMonthKey(String(body.startMonth)) ?? prev.startMonth
+              : prev.startMonth,
+          endMonth:
+            body.endMonth === null || body.endMonth === ''
+              ? undefined
+              : body.endMonth !== undefined
+                ? normalizeMonthKey(String(body.endMonth)) ?? prev.endMonth
+                : prev.endMonth,
+          updatedAt: new Date().toISOString(),
+        };
+        const recurringRules = [...current.recurringRules];
+        recurringRules[idx] = next;
+        const nextStore = { ...current, recurringRules };
+        return { store: nextStore, result: nextStore };
+      });
+      res.json(updated);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to update recurring rule' });
+    }
+  });
+
+  app.delete('/api/sheets/recurring/:id', async (req: Request, res: Response) => {
+    try {
+      const id = String(req.params.id ?? '').trim();
+      const updated = await sheetsStore.mutate((current) => {
+        if (!current.recurringRules.some((r) => r.id === id)) {
+          throw new Error('Recurring rule not found');
+        }
+        const nextStore = {
+          ...current,
+          recurringRules: current.recurringRules.filter((r) => r.id !== id),
+        };
+        return { store: nextStore, result: nextStore };
+      });
+      res.json(updated);
+    } catch (err) {
+      res.status(404).json({ error: err instanceof Error ? err.message : 'Recurring rule not found' });
+    }
+  });
+
+  app.post('/api/sheets/recurring/apply', async (req: Request, res: Response) => {
+    try {
+      const upToMonth =
+        typeof req.body?.upToMonth === 'string'
+          ? normalizeMonthKey(req.body.upToMonth) ?? getCurrentMonthKey()
+          : getCurrentMonthKey();
+      const outcome = await sheetsStore.mutate((current) => {
+        const created = findMissingRecurringOccurrences(current, upToMonth);
+        const nextStore =
+          created.length > 0
+            ? { ...current, movements: [...created, ...current.movements] }
+            : current;
+        return {
+          store: nextStore,
+          result: { store: nextStore, appliedCount: created.length },
+        };
+      });
+      res.json(outcome);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to apply recurring rules' });
+    }
+  });
+
+  app.post('/api/sheets/import/preview', async (req: Request, res: Response) => {
+    try {
+      const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+      const parsed = await parseFinanceImportInput({
+        fileName: typeof body.fileName === 'string' ? body.fileName : undefined,
+        mimeType: typeof body.mimeType === 'string' ? body.mimeType : undefined,
+        base64Content: typeof body.base64Content === 'string' ? body.base64Content : undefined,
+        textContent: typeof body.textContent === 'string' ? body.textContent : undefined,
+      });
+      const current = await sheetsStore.read();
+      const preview = previewFinanceImport(current, parsed);
+      res.json({ preview, parsed });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Could not parse spreadsheet file',
+      });
+    }
+  });
+
+  app.post('/api/sheets/import/commit', async (req: Request, res: Response) => {
+    try {
+      const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+      const mode = body.mode === 'replace' ? 'replace' : 'merge';
+      const parsed =
+        body.parsed && typeof body.parsed === 'object'
+          ? (body.parsed as Parameters<typeof applyFinanceImportToStore>[1])
+          : await parseFinanceImportInput({
+              fileName: typeof body.fileName === 'string' ? body.fileName : undefined,
+              mimeType: typeof body.mimeType === 'string' ? body.mimeType : undefined,
+              base64Content: typeof body.base64Content === 'string' ? body.base64Content : undefined,
+              textContent: typeof body.textContent === 'string' ? body.textContent : undefined,
+            });
+
+      const outcome = await sheetsStore.mutate((current) => {
+        const applied = applyFinanceImportToStore(current, parsed, mode);
+        return { store: applied.store, result: applied };
+      });
+      res.json(outcome);
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Failed to import finance sheet',
+      });
+    }
+  });
+
+  app.get('/api/sheets/export', async (req: Request, res: Response) => {
+    try {
+      const rawFmt = String(req.query?.format ?? 'xlsx').toLowerCase();
+      const format = rawFmt === 'csv' || rawFmt === 'json' ? rawFmt : 'xlsx';
+      const current = await sheetsStore.read();
+      const payload = await buildFinanceExportPayload(current, format);
+      res.setHeader('Content-Type', payload.contentType);
+      res.setHeader('Content-Disposition', `attachment; filename="${payload.filename}"`);
+      res.send(payload.buffer);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Failed to export finance sheet',
+      });
+    }
+  });
+
   // --- BACKUP & RESTORE API ---
 
   async function runFullBackupWithTrigger(trigger: 'manual' | 'on-close') {
-    const [calendarData, settingsData, writingData] = await Promise.all([
+    const [calendarData, settingsData, writingData, sheetsData] = await Promise.all([
       store.read(),
       settingsStore.read(),
       writingStore.read(),
+      sheetsStore.read(),
     ]);
     return createFullBackupSnapshot({
       dataDir: store.getDataDir(),
       calendarData,
       settingsData,
       writingData,
+      sheetsData,
       trigger,
     });
   }
@@ -3279,6 +3969,7 @@ export async function startServer(options: ServerOptions = {}): Promise<{
           targetMusicVaultPath: targetVaultPath,
           rawMusicCovers: rawPayload.musicCovers,
           rawMusicVaultFiles: rawPayload.musicVaultFiles,
+          mode,
         });
         restoredPhotoCount = assetStats.restoredPhotoCount;
         restoredMdCount = assetStats.restoredMdCount;
@@ -3296,23 +3987,79 @@ export async function startServer(options: ServerOptions = {}): Promise<{
         pacts:
           mode === 'replace' && Array.isArray(rawPayload.pacts)
             ? rawPayload.pacts
-            : current.pacts ?? [],
+            : Array.isArray(rawPayload.pacts)
+              ? [
+                  ...(current.pacts ?? []),
+                  ...rawPayload.pacts.filter(
+                    (np) =>
+                      np &&
+                      typeof np === 'object' &&
+                      !(current.pacts ?? []).some((ep) => ep.id === (np as { id?: string }).id)
+                  ),
+                ]
+              : current.pacts ?? [],
         fieldNotes:
           mode === 'replace' && Array.isArray(rawPayload.fieldNotes)
             ? rawPayload.fieldNotes
-            : current.fieldNotes ?? [],
+            : Array.isArray(rawPayload.fieldNotes)
+              ? [
+                  ...(current.fieldNotes ?? []),
+                  ...rawPayload.fieldNotes.filter(
+                    (nf) =>
+                      nf &&
+                      typeof nf === 'object' &&
+                      !(current.fieldNotes ?? []).some((ef) => ef.id === (nf as { id?: string }).id)
+                  ),
+                ]
+              : current.fieldNotes ?? [],
         cognitiveScripts:
           mode === 'replace' && Array.isArray(rawPayload.cognitiveScripts)
             ? rawPayload.cognitiveScripts
-            : current.cognitiveScripts ?? [],
+            : Array.isArray(rawPayload.cognitiveScripts)
+              ? [
+                  ...(current.cognitiveScripts ?? []),
+                  ...rawPayload.cognitiveScripts.filter(
+                    (ns) =>
+                      ns &&
+                      typeof ns === 'object' &&
+                      !(current.cognitiveScripts ?? []).some(
+                        (es) => es.id === (ns as { id?: string }).id
+                      )
+                  ),
+                ]
+              : current.cognitiveScripts ?? [],
         resistanceLogs:
           mode === 'replace' && Array.isArray(rawPayload.resistanceLogs)
             ? rawPayload.resistanceLogs
-            : current.resistanceLogs ?? [],
+            : Array.isArray(rawPayload.resistanceLogs)
+              ? [
+                  ...(current.resistanceLogs ?? []),
+                  ...rawPayload.resistanceLogs.filter(
+                    (nr) =>
+                      nr &&
+                      typeof nr === 'object' &&
+                      !(current.resistanceLogs ?? []).some(
+                        (er) => er.id === (nr as { id?: string }).id
+                      )
+                  ),
+                ]
+              : current.resistanceLogs ?? [],
         plusMinusNext:
           mode === 'replace' && Array.isArray(rawPayload.plusMinusNext)
             ? rawPayload.plusMinusNext
-            : current.plusMinusNext ?? [],
+            : Array.isArray(rawPayload.plusMinusNext)
+              ? [
+                  ...(current.plusMinusNext ?? []),
+                  ...rawPayload.plusMinusNext.filter(
+                    (npm) =>
+                      npm &&
+                      typeof npm === 'object' &&
+                      !(current.plusMinusNext ?? []).some(
+                        (epm) => epm.id === (npm as { id?: string }).id
+                      )
+                  ),
+                ]
+              : current.plusMinusNext ?? [],
         ...(typeof rawPayload.experimentsExportPath === 'string' &&
         rawPayload.experimentsExportPath.trim()
           ? { experimentsExportPath: rawPayload.experimentsExportPath.trim() }
@@ -3405,6 +4152,7 @@ export async function startServer(options: ServerOptions = {}): Promise<{
         backupId,
         fallbackMusicVaultPath: currentStore.musicVaultPath,
         restoreMusicVault: req.body?.restoreMusicVault !== false,
+        mode,
       });
 
       const imported = await applyCalendarAndAssetImport(
@@ -3442,6 +4190,35 @@ export async function startServer(options: ServerOptions = {}): Promise<{
         });
       }
 
+      if (restored.sheetsPayload && mode === 'replace') {
+        await sheetsStore.replaceStore(restored.sheetsPayload);
+      } else if (restored.sheetsPayload && mode === 'merge') {
+        const incoming = sanitizeSheetsStore(restored.sheetsPayload);
+        await sheetsStore.mutate((current) => {
+          const existingMovIds = new Set(current.movements.map((m) => m.id));
+          const existingRuleIds = new Set(current.recurringRules.map((r) => r.id));
+          const existingLocIds = new Set(current.locations.map((l) => l.id));
+          const existingGoalIds = new Set(current.goals.map((g) => g.id));
+          const merged = sanitizeSheetsStore({
+            ...current,
+            locations: [...current.locations, ...incoming.locations.filter((l) => !existingLocIds.has(l.id))],
+            goals: [...current.goals, ...incoming.goals.filter((g) => !existingGoalIds.has(g.id))],
+            movements: [...current.movements, ...incoming.movements.filter((m) => !existingMovIds.has(m.id))],
+            recurringRules: [
+              ...current.recurringRules,
+              ...incoming.recurringRules.filter((r) => !existingRuleIds.has(r.id)),
+            ],
+            dismissedRecurringKeys: Array.from(
+              new Set([
+                ...current.dismissedRecurringKeys,
+                ...incoming.dismissedRecurringKeys,
+              ])
+            ),
+          });
+          return { store: merged, result: true };
+        });
+      }
+
       res.json({
         ...imported,
         restoredPhotoCount: restored.restoredPhotoCount,
@@ -3456,16 +4233,18 @@ export async function startServer(options: ServerOptions = {}): Promise<{
 
   app.get('/api/backups/export-bundle', async (_req: Request, res: Response) => {
     try {
-      const [calendarData, settingsData, writingData] = await Promise.all([
+      const [calendarData, settingsData, writingData, sheetsData] = await Promise.all([
         store.read(),
         settingsStore.read(),
         writingStore.read(),
+        sheetsStore.read(),
       ]);
       const bundle = await buildPortableFullBundle(
         store.getDataDir(),
         calendarData,
         settingsData,
-        writingData
+        writingData,
+        sheetsData
       );
       const dateStr = new Date().toISOString().slice(0, 10);
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -3512,6 +4291,36 @@ export async function startServer(options: ServerOptions = {}): Promise<{
               },
               result: true,
             };
+          });
+        }
+      }
+      if (payload.sheetsStore && typeof payload.sheetsStore === 'object') {
+        if (mode === 'replace') {
+          await sheetsStore.replaceStore(payload.sheetsStore);
+        } else {
+          const incoming = sanitizeSheetsStore(payload.sheetsStore);
+          await sheetsStore.mutate((current) => {
+            const existingMovIds = new Set(current.movements.map((m) => m.id));
+            const existingRuleIds = new Set(current.recurringRules.map((r) => r.id));
+            const existingLocIds = new Set(current.locations.map((l) => l.id));
+            const existingGoalIds = new Set(current.goals.map((g) => g.id));
+            const merged = sanitizeSheetsStore({
+              ...current,
+              locations: [...current.locations, ...incoming.locations.filter((l) => !existingLocIds.has(l.id))],
+              goals: [...current.goals, ...incoming.goals.filter((g) => !existingGoalIds.has(g.id))],
+              movements: [...current.movements, ...incoming.movements.filter((m) => !existingMovIds.has(m.id))],
+              recurringRules: [
+                ...current.recurringRules,
+                ...incoming.recurringRules.filter((r) => !existingRuleIds.has(r.id)),
+              ],
+              dismissedRecurringKeys: Array.from(
+                new Set([
+                  ...current.dismissedRecurringKeys,
+                  ...incoming.dismissedRecurringKeys,
+                ])
+              ),
+            });
+            return { store: merged, result: true };
           });
         }
       }

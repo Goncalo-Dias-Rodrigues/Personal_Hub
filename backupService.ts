@@ -7,6 +7,7 @@ import type {
   BackupsState,
   BackupTrigger,
   CalendarStore,
+  SheetsStore,
   WritingStore,
 } from './src/types/calendar.ts';
 
@@ -272,6 +273,9 @@ async function readManifestsInDir(activeBackupDir: string): Promise<BackupManife
           ...(parsed.writingWordsCount !== undefined
             ? { writingWordsCount: Number(parsed.writingWordsCount) || 0 }
             : {}),
+          ...(parsed.sheetsMovementsCount !== undefined
+            ? { sheetsMovementsCount: Number(parsed.sheetsMovementsCount) || 0 }
+            : {}),
           totalBytes: Number(parsed.totalBytes) || 0,
         });
       }
@@ -306,6 +310,7 @@ export async function createFullBackupSnapshot(options: {
   calendarData: CalendarStore;
   settingsData: AppSettings;
   writingData?: WritingStore;
+  sheetsData?: SheetsStore;
   trigger: BackupTrigger;
   maxKeep?: number;
 }): Promise<{ manifest: BackupManifest; backupsState: BackupsState }> {
@@ -342,6 +347,13 @@ export async function createFullBackupSnapshot(options: {
       const writingJson = JSON.stringify(options.writingData, null, 2);
       totalBytes += Buffer.byteLength(writingJson, 'utf-8');
       await fs.writeFile(path.join(tmpDir, 'writing.json'), writingJson, 'utf-8');
+    }
+
+    // 2c. Write sheets.json (finance configuration, locations, goals, movements, recurring rules)
+    if (options.sheetsData) {
+      const sheetsJson = JSON.stringify(options.sheetsData, null, 2);
+      totalBytes += Buffer.byteLength(sheetsJson, 'utf-8');
+      await fs.writeFile(path.join(tmpDir, 'sheets.json'), sheetsJson, 'utf-8');
     }
 
     // 3. Copy album cover photos themselves
@@ -400,6 +412,7 @@ export async function createFullBackupSnapshot(options: {
       photoFilesCount: coverFiles.length,
       writingProjectsCount,
       writingWordsCount,
+      sheetsMovementsCount: options.sheetsData?.movements.length ?? 0,
       totalBytes,
     };
 
@@ -431,6 +444,7 @@ export interface RestoredSnapshotAssets {
   calendarPayload: Partial<CalendarStore>;
   settingsPayload?: Partial<AppSettings>;
   writingPayload?: Partial<WritingStore>;
+  sheetsPayload?: Partial<SheetsStore>;
   restoredMdCount: number;
   restoredPhotoCount: number;
 }
@@ -441,6 +455,7 @@ export async function readAndRestoreSnapshotAssets(options: {
   backupId: string;
   fallbackMusicVaultPath?: string;
   restoreMusicVault?: boolean;
+  mode?: 'merge' | 'replace';
 }): Promise<RestoredSnapshotAssets> {
   return withBackupLock(async () => {
     const cleanId = options.backupId.trim();
@@ -480,6 +495,17 @@ export async function readAndRestoreSnapshotAssets(options: {
         'utf-8'
       );
       writingPayload = JSON.parse(writingRaw) as Partial<WritingStore>;
+    } catch {
+      // optional for older backups
+    }
+
+    let sheetsPayload: Partial<SheetsStore> | undefined;
+    try {
+      const sheetsRaw = await fs.readFile(
+        path.join(snapshotDir, 'sheets.json'),
+        'utf-8'
+      );
+      sheetsPayload = JSON.parse(sheetsRaw) as Partial<SheetsStore>;
     } catch {
       // optional for older backups
     }
@@ -531,6 +557,9 @@ export async function readAndRestoreSnapshotAssets(options: {
             resolvedVault,
             path.join(resolvedVault, ...cleanRel.split('/'))
           );
+          if (options.mode === 'merge' && (await pathExists(destPath))) {
+            continue;
+          }
           await fs.mkdir(path.dirname(destPath), { recursive: true });
           await fs.writeFile(destPath, md.content, 'utf-8');
           restoredMdCount++;
@@ -542,6 +571,7 @@ export async function readAndRestoreSnapshotAssets(options: {
       calendarPayload,
       settingsPayload,
       writingPayload,
+      sheetsPayload,
       restoredMdCount,
       restoredPhotoCount,
     };
@@ -568,13 +598,15 @@ export interface PortableFullBundle {
   musicVaultFiles: Array<{ relativePath: string; content: string }>;
   musicCovers: Array<{ fileName: string; mime: string; base64: string }>;
   writingStore?: WritingStore;
+  sheetsStore?: SheetsStore;
 }
 
 export async function buildPortableFullBundle(
   dataDir: string,
   calendarData: CalendarStore,
   settingsData: AppSettings,
-  writingData?: WritingStore
+  writingData?: WritingStore,
+  sheetsData?: SheetsStore
 ): Promise<PortableFullBundle> {
   const coverFiles = await collectCoverPhotos(dataDir);
   const vaultRoot = sanitizeBackupPath(calendarData.musicVaultPath);
@@ -614,6 +646,7 @@ export async function buildPortableFullBundle(
       base64: c.buffer.toString('base64'),
     })),
     ...(writingData ? { writingStore: writingData } : {}),
+    ...(sheetsData ? { sheetsStore: sheetsData } : {}),
   };
 }
 
@@ -622,6 +655,7 @@ export async function restorePortableAssetsFromBundle(options: {
   targetMusicVaultPath?: string;
   rawMusicCovers?: unknown;
   rawMusicVaultFiles?: unknown;
+  mode?: 'merge' | 'replace';
 }): Promise<{ restoredPhotoCount: number; restoredMdCount: number }> {
   let restoredPhotoCount = 0;
   let restoredMdCount = 0;
@@ -666,6 +700,9 @@ export async function restorePortableAssetsFromBundle(options: {
         resolvedVault,
         path.join(resolvedVault, ...rel.split('/'))
       );
+      if (options.mode === 'merge' && (await pathExists(destPath))) {
+        continue;
+      }
       await fs.mkdir(path.dirname(destPath), { recursive: true });
       await fs.writeFile(destPath, content, 'utf-8');
       restoredMdCount++;

@@ -629,6 +629,10 @@ export function MusicAlbumModal({
                   aria-label="Pick album release date"
                   value={ddMmYyyyToIso(albumDate)}
                   onChange={(e) => {
+                    if (!e.target.value) {
+                      if (ddMmYyyyToIso(albumDate)) setAlbumDate('');
+                      return;
+                    }
                     const formatted = isoToDdMmYyyy(e.target.value);
                     if (formatted) setAlbumDate(formatted);
                   }}

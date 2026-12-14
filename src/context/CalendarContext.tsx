@@ -44,7 +44,10 @@ import type {
   TaskPriority,
 } from '../types/calendar';
 import { addDays, addMonths, getTodayKey } from '../utils/dateUtils';
-import { isWorkspaceTabAllowedInMode } from '../utils/taskMode';
+import {
+  isWorkspaceTabAllowedInMode,
+  normalizeModeTabOrder,
+} from '../utils/taskMode';
 import {
   applyThemeToDocument,
   getSavedAppMode,
@@ -173,6 +176,7 @@ interface CalendarContextValue {
   settings: AppSettings;
   settingsLoaded: boolean;
   isLoading: boolean;
+  reloadRevision: number;
   error: string | null;
   appMode: AppMode;
   activeThemeId: AppThemeId;
@@ -299,6 +303,8 @@ function readCachedSettings(): AppSettings {
   let experimentsVisualMode: ExperimentsVisualMode = 'both';
   let autoBackupOnClose = true;
   let backupFolderPath: string | undefined;
+  let workTabOrder = normalizeModeTabOrder('work');
+  let hobbyTabOrder = normalizeModeTabOrder('hobby');
 
   try {
     sidebarDefaultOpen = window.localStorage.getItem('tempo-sidebar-default-open') === 'true';
@@ -316,6 +322,20 @@ function readCachedSettings(): AppSettings {
     if (storedBkPath) {
       backupFolderPath = storedBkPath;
     }
+    const rawWorkTabs = window.localStorage.getItem('tempo-work-tab-order');
+    if (rawWorkTabs) {
+      const parsedWork = JSON.parse(rawWorkTabs);
+      if (Array.isArray(parsedWork)) {
+        workTabOrder = normalizeModeTabOrder('work', parsedWork);
+      }
+    }
+    const rawHobbyTabs = window.localStorage.getItem('tempo-hobby-tab-order');
+    if (rawHobbyTabs) {
+      const parsedHobby = JSON.parse(rawHobbyTabs);
+      if (Array.isArray(parsedHobby)) {
+        hobbyTabOrder = normalizeModeTabOrder('hobby', parsedHobby);
+      }
+    }
   } catch {
     // Ignore storage errors
   }
@@ -329,6 +349,8 @@ function readCachedSettings(): AppSettings {
     showEarlyHours,
     experimentsVisualMode,
     autoBackupOnClose,
+    workTabOrder,
+    hobbyTabOrder,
     ...(backupFolderPath ? { backupFolderPath } : {}),
     updatedAt: '',
   };
@@ -346,6 +368,12 @@ function mirrorSettingsToCache(next: AppSettings): void {
       window.localStorage.setItem('tempo-backup-folder-path', next.backupFolderPath);
     } else {
       window.localStorage.removeItem('tempo-backup-folder-path');
+    }
+    if (next.workTabOrder) {
+      window.localStorage.setItem('tempo-work-tab-order', JSON.stringify(next.workTabOrder));
+    }
+    if (next.hobbyTabOrder) {
+      window.localStorage.setItem('tempo-hobby-tab-order', JSON.stringify(next.hobbyTabOrder));
     }
   } catch {
     // Ignore storage errors
@@ -395,6 +423,26 @@ function normalizeClientSettings(raw: unknown, fallback: AppSettings): AppSettin
     backupFolderPath = obj.backupFolderPath.trim() || undefined;
   }
 
+  const workTabOrder =
+    obj.workTabOrder === null
+      ? normalizeModeTabOrder('work')
+      : Array.isArray(obj.workTabOrder)
+        ? normalizeModeTabOrder(
+            'work',
+            obj.workTabOrder.filter((v): v is string => typeof v === 'string')
+          )
+        : normalizeModeTabOrder('work', fallback.workTabOrder);
+
+  const hobbyTabOrder =
+    obj.hobbyTabOrder === null
+      ? normalizeModeTabOrder('hobby')
+      : Array.isArray(obj.hobbyTabOrder)
+        ? normalizeModeTabOrder(
+            'hobby',
+            obj.hobbyTabOrder.filter((v): v is string => typeof v === 'string')
+          )
+        : normalizeModeTabOrder('hobby', fallback.hobbyTabOrder);
+
   return {
     themeId,
     hobbyThemeId,
@@ -404,6 +452,8 @@ function normalizeClientSettings(raw: unknown, fallback: AppSettings): AppSettin
     showEarlyHours,
     experimentsVisualMode,
     autoBackupOnClose,
+    workTabOrder,
+    hobbyTabOrder,
     ...(backupFolderPath ? { backupFolderPath } : {}),
     updatedAt:
       typeof obj.updatedAt === 'string' ? obj.updatedAt : fallback.updatedAt,
@@ -433,6 +483,7 @@ export function CalendarProvider({ children }: { children: React.ReactNode }) {
   });
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const [reloadRevision, setReloadRevision] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [workspaceMode, setWorkspaceMode] = useState<AppWorkspaceMode>('dashboard');
   const [viewMode, setViewMode] = useState<CalendarViewMode>('week');
@@ -522,6 +573,7 @@ export function CalendarProvider({ children }: { children: React.ReactNode }) {
       if (data.storage) {
         setStorageInfo(data.storage);
       }
+      setReloadRevision((r) => r + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to reach local storage');
     } finally {
@@ -1458,6 +1510,7 @@ export function CalendarProvider({ children }: { children: React.ReactNode }) {
       settings,
       settingsLoaded,
       isLoading,
+      reloadRevision,
       error,
       appMode: settings.appMode,
       activeThemeId:
@@ -1532,6 +1585,7 @@ export function CalendarProvider({ children }: { children: React.ReactNode }) {
       settings,
       settingsLoaded,
       isLoading,
+      reloadRevision,
       error,
       workspaceMode,
       viewMode,

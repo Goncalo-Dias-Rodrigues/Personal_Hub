@@ -154,14 +154,6 @@ export function isValidDisplayDate(raw: unknown): raw is string {
   return parsed !== null && parsed.length > 0;
 }
 
-export function formatTodayDisplayDate(): string {
-  const now = new Date();
-  const dd = String(now.getDate()).padStart(2, '0');
-  const mm = String(now.getMonth() + 1).padStart(2, '0');
-  const yyyy = String(now.getFullYear());
-  return `${dd}/${mm}/${yyyy}`;
-}
-
 async function pathExists(p: string): Promise<boolean> {
   try {
     await fs.access(p);
@@ -281,6 +273,71 @@ function parseArtistNote(content: string | null): string[] {
   return albums;
 }
 
+const EXPLICIT_RELEASE_LINE_RE = /^(?:release\s*date|released|release|year)\s*:\s*(.+)$/i;
+const NON_RELEASE_DATE_LINE_RE =
+  /^(?:created|added|logged|listened|updated|modified|saved|imported|date\s*added|date\s*created)\s*(?:at|on|date)?\s*:\s*(.+)$/i;
+const EXPLICIT_ARTIST_LINE_RE = /^artist\s*:\s*\[\[(.+?)\]\]\s*$/i;
+
+const FRONTMATTER_RELEASE_KEYS = new Set([
+  'release_date',
+  'release-date',
+  'released',
+  'release',
+  'releasedate',
+  'album_date',
+  'year',
+]);
+
+const FRONTMATTER_NON_RELEASE_KEYS = new Set([
+  'created',
+  'created_at',
+  'created-at',
+  'updated',
+  'updated_at',
+  'updated-at',
+  'added',
+  'added_at',
+  'logged',
+  'listened',
+  'date_created',
+  'date_added',
+]);
+
+function stripYamlQuotes(raw: string): string {
+  const trimmed = raw.trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'") && trimmed.length >= 2)
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+function splitFrontmatter(lines: string[]): {
+  frontmatterLines: string[];
+  bodyLines: string[];
+  hasFrontmatter: boolean;
+} {
+  if (lines.length >= 3 && lines[0].trim() === '---') {
+    for (let i = 1; i < lines.length; i++) {
+      const trimmed = lines[i].trim();
+      if (trimmed === '---' || trimmed === '...') {
+        return {
+          frontmatterLines: lines.slice(1, i),
+          bodyLines: lines.slice(i + 1),
+          hasFrontmatter: true,
+        };
+      }
+    }
+  }
+  return {
+    frontmatterLines: [],
+    bodyLines: lines,
+    hasFrontmatter: false,
+  };
+}
+
 function parseAlbumNote(content: string | null): {
   date: string;
   artistName: string;
@@ -291,29 +348,102 @@ function parseAlbumNote(content: string | null): {
     return { date: '', artistName: '', likedSongs: [] };
   }
   const lines = splitLines(content);
-  let date = '';
+  const { frontmatterLines, bodyLines } = splitFrontmatter(lines);
+
+  let explicitFrontmatterDate = '';
+  let frontmatterArtist = '';
+  let frontmatterRating: number | undefined;
+
+  for (const fmLine of frontmatterLines) {
+    const kv = /^([A-Za-z0-9_-]+)\s*:\s*(.*)$/.exec(fmLine.trim());
+    if (!kv) continue;
+    const key = kv[1].toLowerCase();
+    const val = stripYamlQuotes(kv[2]);
+    if (!val) continue;
+
+    if (FRONTMATTER_NON_RELEASE_KEYS.has(key) || key === 'date') {
+      continue;
+    }
+    if (FRONTMATTER_RELEASE_KEYS.has(key)) {
+      if (!explicitFrontmatterDate) {
+        const parsed = parseNormalizedReleaseDate(val);
+        if (parsed) explicitFrontmatterDate = parsed;
+      }
+      continue;
+    }
+    if (key === 'artist' && !frontmatterArtist) {
+      const wiki = /^\[\[(.+?)\]\]$/.exec(val);
+      frontmatterArtist = (wiki ? wiki[1] : val).trim();
+      continue;
+    }
+    if (key === 'rating' && frontmatterRating === undefined) {
+      const parsedVal = Number(val.replace(/\/\s*10$/i, '').replace(',', '.').trim());
+      if (Number.isFinite(parsedVal) && parsedVal >= 0 && parsedVal <= 10) {
+        frontmatterRating = Math.round(parsedVal * 100) / 100;
+      }
+    }
+  }
+
+  let explicitBodyDate = '';
+  let bareBodyDate = '';
   let artistName = '';
   let rating: number | undefined;
   const likedSongs: MusicLikedSong[] = [];
   let inLikedSongs = false;
+  let inCodeFence = false;
 
-  for (const rawLine of lines) {
+  for (const rawLine of bodyLines) {
     const trimmed = rawLine.trim();
+    if (/^```/.test(trimmed)) {
+      inCodeFence = !inCodeFence;
+      continue;
+    }
+    if (inCodeFence) continue;
+
     if (!inLikedSongs) {
-      if (!date) {
-        const parsedRelease = parseNormalizedReleaseDate(trimmed);
-        if (parsedRelease) {
-          date = parsedRelease;
+      if (/^liked\s+songs\s*:/i.test(trimmed)) {
+        inLikedSongs = true;
+        continue;
+      }
+
+      if (NON_RELEASE_DATE_LINE_RE.test(trimmed)) {
+        continue;
+      }
+
+      const explicitMatch = EXPLICIT_RELEASE_LINE_RE.exec(trimmed);
+      if (explicitMatch) {
+        if (!explicitBodyDate) {
+          const parsedExplicit = parseNormalizedReleaseDate(
+            stripYamlQuotes(explicitMatch[1])
+          );
+          if (parsedExplicit) {
+            explicitBodyDate = parsedExplicit;
+          }
+        }
+        continue;
+      }
+
+      if (!bareBodyDate) {
+        const parsedBare = parseNormalizedReleaseDate(trimmed);
+        if (parsedBare) {
+          bareBodyDate = parsedBare;
           continue;
         }
       }
+
       if (!artistName) {
+        const explicitArtistMatch = EXPLICIT_ARTIST_LINE_RE.exec(trimmed);
+        if (explicitArtistMatch) {
+          artistName = explicitArtistMatch[1].trim();
+          continue;
+        }
         const artistMatch = STANDALONE_WIKILINK_RE.exec(rawLine);
         if (artistMatch) {
           artistName = artistMatch[1].trim();
           continue;
         }
       }
+
       if (rating === undefined) {
         const ratingMatch = RATING_LINE_RE.exec(trimmed);
         if (ratingMatch) {
@@ -324,11 +454,11 @@ function parseAlbumNote(content: string | null): {
           continue;
         }
       }
-      if (/^liked\s+songs\s*:/i.test(trimmed)) {
-        inLikedSongs = true;
+    } else {
+      if (/^#{1,6}\s+/.test(trimmed)) {
+        inLikedSongs = false;
         continue;
       }
-    } else {
       const plainMatch = PLAIN_BULLET_RE.exec(rawLine);
       if (plainMatch) {
         let rest = plainMatch[1].trim();
@@ -353,12 +483,30 @@ function parseAlbumNote(content: string | null): {
     }
   }
 
+  const resolvedDate = explicitBodyDate || explicitFrontmatterDate || bareBodyDate || '';
+  const resolvedArtist = artistName || frontmatterArtist;
+  const resolvedRating = rating !== undefined ? rating : frontmatterRating;
+
   return {
-    date,
-    artistName,
-    ...(rating !== undefined ? { rating } : {}),
+    date: resolvedDate,
+    artistName: resolvedArtist,
+    ...(resolvedRating !== undefined ? { rating: resolvedRating } : {}),
     likedSongs,
   };
+}
+
+function formatLikedSongLines(likedSongs: MusicLikedSong[]): string[] {
+  const lines: string[] = [];
+  for (const song of likedSongs) {
+    const clean = sanitizeObsidianName(song.title, 180);
+    if (!clean) continue;
+    const prefix = song.starred ? '- ★ ' : '- ';
+    lines.push(song.wikilink ? `${prefix}[[${clean}]]` : `${prefix}${clean}`);
+  }
+  if (lines.length === 0) {
+    lines.push('- ');
+  }
+  return lines;
 }
 
 export function formatAlbumMarkdown(input: {
@@ -377,24 +525,170 @@ export function formatAlbumMarkdown(input: {
   if (input.rating !== undefined && Number.isFinite(input.rating)) {
     lines.push(`Rating: ${formatRatingNumber(input.rating)}/10`);
   }
-  lines.push('', 'Liked Songs:');
+  lines.push('', 'Liked Songs:', ...formatLikedSongLines(input.likedSongs));
 
-  if (input.likedSongs.length === 0) {
-    lines.push('- ');
-  } else {
-    const startLen = lines.length;
-    for (const song of input.likedSongs) {
-      const clean = sanitizeObsidianName(song.title, 180);
-      if (!clean) continue;
-      const prefix = song.starred ? '- ★ ' : '- ';
-      lines.push(song.wikilink ? `${prefix}[[${clean}]]` : `${prefix}${clean}`);
+  return lines.join(eol);
+}
+
+function mergeAlbumMarkdown(
+  existingRaw: string | null,
+  input: {
+    date: string;
+    artistName: string;
+    rating?: number;
+    likedSongs: MusicLikedSong[];
+    lineEnding?: '\r\n' | '\n';
+  }
+): string {
+  if (!existingRaw || !existingRaw.trim()) {
+    return formatAlbumMarkdown(input);
+  }
+
+  const eol = input.lineEnding ?? detectLineEnding(existingRaw);
+  const allLines = splitLines(existingRaw);
+  const { frontmatterLines, bodyLines, hasFrontmatter } = splitFrontmatter(allLines);
+  const cleanDate = input.date.trim();
+  const formattedRatingLine =
+    input.rating !== undefined && Number.isFinite(input.rating)
+      ? `Rating: ${formatRatingNumber(input.rating)}/10`
+      : null;
+
+  // Update existing explicit release keys in YAML frontmatter if present (preserving created/date properties)
+  let updatedFmReleaseKey = false;
+  const nextFrontmatter = frontmatterLines.map((fmLine) => {
+    const kv = /^([A-Za-z0-9_-]+)(\s*:\s*)(.*)$/.exec(fmLine);
+    if (!kv) return fmLine;
+    const keyLower = kv[1].toLowerCase();
+    if (FRONTMATTER_RELEASE_KEYS.has(keyLower) && !updatedFmReleaseKey) {
+      updatedFmReleaseKey = true;
+      return `${kv[1]}${kv[2]}${cleanDate}`;
     }
-    if (lines.length === startLen) {
-      lines.push('- ');
+    return fmLine;
+  });
+
+  // Update body lines before `Liked Songs:` while preserving custom notes/properties
+  let likedHeaderIdx = -1;
+  let inCodeFence = false;
+  for (let i = 0; i < bodyLines.length; i++) {
+    const t = bodyLines[i].trim();
+    if (/^```/.test(t)) {
+      inCodeFence = !inCodeFence;
+      continue;
+    }
+    if (!inCodeFence && /^liked\s+songs\s*:/i.test(t)) {
+      likedHeaderIdx = i;
+      break;
     }
   }
 
-  return lines.join(eol);
+  const headLines = likedHeaderIdx >= 0 ? bodyLines.slice(0, likedHeaderIdx) : [...bodyLines];
+  let tailAfterLikedHeader: string[] = [];
+  if (likedHeaderIdx >= 0) {
+    let endOfBullets = likedHeaderIdx + 1;
+    while (endOfBullets < bodyLines.length) {
+      const line = bodyLines[endOfBullets];
+      const trimmed = line.trim();
+      if (trimmed === '' || PLAIN_BULLET_RE.test(line)) {
+        endOfBullets++;
+      } else {
+        break;
+      }
+    }
+    tailAfterLikedHeader = bodyLines.slice(endOfBullets);
+  }
+
+  let handledDate = updatedFmReleaseKey;
+  let handledArtist = false;
+  let handledRating = false;
+  const nextHead: string[] = [];
+
+  for (const rawLine of headLines) {
+    const trimmed = rawLine.trim();
+
+    if (!NON_RELEASE_DATE_LINE_RE.test(trimmed)) {
+      const explicitDateMatch = EXPLICIT_RELEASE_LINE_RE.exec(trimmed);
+      if (explicitDateMatch && parseNormalizedReleaseDate(stripYamlQuotes(explicitDateMatch[1]))) {
+        if (!handledDate) {
+          handledDate = true;
+          if (cleanDate) {
+            const labelMatch = /^([^:]+:\s*)/.exec(trimmed);
+            nextHead.push(`${labelMatch ? labelMatch[1] : 'Release Date: '}${cleanDate}`);
+          }
+        }
+        continue;
+      }
+      if (parseNormalizedReleaseDate(trimmed)) {
+        if (!handledDate) {
+          handledDate = true;
+          if (cleanDate) {
+            nextHead.push(cleanDate);
+          }
+          continue;
+        }
+        if (updatedFmReleaseKey) {
+          continue;
+        }
+      }
+    }
+
+    if (!handledArtist && (EXPLICIT_ARTIST_LINE_RE.test(trimmed) || STANDALONE_WIKILINK_RE.test(rawLine))) {
+      handledArtist = true;
+      nextHead.push(
+        EXPLICIT_ARTIST_LINE_RE.test(trimmed)
+          ? `Artist: [[${input.artistName}]]`
+          : `[[${input.artistName}]]`
+      );
+      continue;
+    }
+
+    if (RATING_LINE_RE.test(trimmed)) {
+      if (!handledRating) {
+        handledRating = true;
+        if (formattedRatingLine) {
+          nextHead.push(formattedRatingLine);
+        }
+      }
+      continue;
+    }
+
+    nextHead.push(rawLine);
+  }
+
+  // Insert any missing Tempo fields cleanly at the top of body
+  const prependLines: string[] = [];
+  if (!handledDate && cleanDate) {
+    prependLines.push(cleanDate);
+  }
+  if (!handledArtist) {
+    prependLines.push(`[[${input.artistName}]]`);
+  }
+  if (!handledRating && formattedRatingLine) {
+    prependLines.push(formattedRatingLine);
+  }
+
+  const combinedHead =
+    prependLines.length > 0 ? [...prependLines, ...nextHead] : nextHead;
+
+  while (combinedHead.length > 0 && combinedHead[combinedHead.length - 1].trim() === '') {
+    combinedHead.pop();
+  }
+
+  const nextBody: string[] = [
+    ...combinedHead,
+    '',
+    'Liked Songs:',
+    ...formatLikedSongLines(input.likedSongs),
+  ];
+
+  if (tailAfterLikedHeader.length > 0) {
+    nextBody.push('', ...tailAfterLikedHeader);
+  }
+
+  const finalLines = hasFrontmatter
+    ? ['---', ...nextFrontmatter, '---', ...nextBody]
+    : nextBody;
+
+  return finalLines.join(eol);
 }
 
 export function formatArtistMarkdown(input: {
@@ -888,7 +1182,7 @@ export async function saveAlbumToVault(
       path.join(layout.albumsDir, `${safeAlbumBase}.md`)
     );
     const existingAlbumRaw = await readUtf8IfExists(albumFilePath);
-    const albumMarkdown = formatAlbumMarkdown({
+    const albumMarkdown = mergeAlbumMarkdown(existingAlbumRaw, {
       date,
       artistName,
       rating,

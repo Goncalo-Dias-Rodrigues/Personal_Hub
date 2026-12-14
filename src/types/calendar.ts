@@ -22,7 +22,8 @@ export type AppWorkspaceMode =
   | 'sprints'
   | 'music'
   | 'writing'
-  | 'experiments';
+  | 'experiments'
+  | 'sheets';
 
 export type TaskPriority = 'low' | 'medium' | 'high' | 'urgent';
 
@@ -283,6 +284,8 @@ export interface AppSettings {
   experimentsVisualMode: ExperimentsVisualMode;
   autoBackupOnClose: boolean;
   backupFolderPath?: string;
+  workTabOrder?: AppWorkspaceMode[];
+  hobbyTabOrder?: AppWorkspaceMode[];
   updatedAt: string;
 }
 
@@ -302,6 +305,7 @@ export interface BackupManifest {
   photoFilesCount: number;
   writingProjectsCount?: number;
   writingWordsCount?: number;
+  sheetsMovementsCount?: number;
   totalBytes: number;
 }
 
@@ -400,5 +404,80 @@ export interface WritingStore {
   snapshots: WritingSnapshot[];
   dailyWordLogs: Record<string, number>;
   activeProjectId?: string;
+  updatedAt: string;
+}
+
+export type SheetMovementType = 'income' | 'expense' | 'transfer' | 'reserve';
+
+export interface SheetConfiguration {
+  startMonth: string; // YYYY-MM
+  currency: 'EUR';
+  extraFutureMonths: number;
+  lowBalanceThresholdEur: number;
+}
+
+export interface SheetAccountLocation {
+  id: string;
+  name: string;
+  initialBalanceEur: number;
+  archived: boolean;
+  order: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SheetSavingsGoal {
+  id: string;
+  name: string;
+  initialBalanceEur: number;
+  targetEur: number | null;
+  isDefaultFree: boolean;
+  archived: boolean;
+  order: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SheetMovement {
+  id: string;
+  date: string; // YYYY-MM-DD
+  type: SheetMovementType;
+  description: string;
+  amountEur: number;
+  locationId: string;
+  toLocationId?: string;
+  goalId: string;
+  toGoalId?: string;
+  recurringRuleId?: string;
+  recurringMonth?: string; // YYYY-MM
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SheetRecurringRule {
+  id: string;
+  active: boolean;
+  dayOfMonth: number; // 1..28
+  type: SheetMovementType;
+  description: string;
+  amountEur: number;
+  locationId: string;
+  toLocationId?: string;
+  goalId: string;
+  toGoalId?: string;
+  startMonth: string; // YYYY-MM
+  endMonth?: string; // YYYY-MM
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SheetsStore {
+  version: 1;
+  configuration: SheetConfiguration;
+  locations: SheetAccountLocation[];
+  goals: SheetSavingsGoal[];
+  movements: SheetMovement[];
+  recurringRules: SheetRecurringRule[];
+  dismissedRecurringKeys: string[]; // `${ruleId}::${YYYY-MM}`
   updatedAt: string;
 }

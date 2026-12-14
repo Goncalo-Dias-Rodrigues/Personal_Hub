@@ -70,6 +70,7 @@ export function DataBackupModal({ open, onClose }: DataBackupModalProps) {
   const [loadingBackups, setLoadingBackups] = useState(false);
   const [runningBackup, setRunningBackup] = useState(false);
   const [restoringId, setRestoringId] = useState<string | null>(null);
+  const [restoreMusicVault, setRestoreMusicVault] = useState(true);
   const [backupFolderInput, setBackupFolderInput] = useState('');
 
   const loadBackups = useCallback(async () => {
@@ -146,7 +147,7 @@ export function DataBackupModal({ open, onClose }: DataBackupModalProps) {
           backupId: snapshot.id,
           mode: importMode,
           restoreSettings: importMode === 'replace',
-          restoreMusicVault: true,
+          restoreMusicVault,
         }),
       });
       const data = await res.json();
@@ -227,7 +228,7 @@ export function DataBackupModal({ open, onClose }: DataBackupModalProps) {
               Complete Local Backups &amp; Restore
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              Backs up events, tasks, sprints, experiments, settings, Music .md files, photo links &amp; photos.
+              Backs up events, tasks, sprints, experiments, finance sheets, settings, Music .md files, photo links &amp; photos.
             </p>
           </div>
           <button
@@ -364,6 +365,17 @@ export function DataBackupModal({ open, onClose }: DataBackupModalProps) {
                 </h3>
               </div>
               <div className="flex items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={restoreMusicVault}
+                    onChange={(e) => setRestoreMusicVault(e.target.checked)}
+                    className="accent-blue-500 rounded"
+                  />
+                  <span>
+                    {importMode === 'merge' ? 'Add missing .md' : 'Restore .md files'}
+                  </span>
+                </label>
                 <select
                   aria-label="Restore mode"
                   value={importMode}
@@ -413,6 +425,9 @@ export function DataBackupModal({ open, onClose }: DataBackupModalProps) {
                         {snap.photoFilesCount} photos
                         {snap.writingProjectsCount !== undefined
                           ? ` · ${snap.writingProjectsCount} stories (${(snap.writingWordsCount ?? 0).toLocaleString()}w)`
+                          : ''}
+                        {snap.sheetsMovementsCount !== undefined
+                          ? ` · ${snap.sheetsMovementsCount} finance rows`
                           : ''}{' '}
                         ({formatBytes(snap.totalBytes)})
                       </p>

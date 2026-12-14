@@ -1,7 +1,7 @@
 {
   "name": "tempo-calendar",
   "private": true,
-  "version": "1.0.7",
+  "version": "1.0.0",
   "author": "Gonçalo Dias Rodrigues",
   "description": "High-contrast dark mode personal calendar and daily scheduler desktop app with local storage",
   "main": "electron/main.cjs",
@@ -70,6 +70,7 @@
     "@vitejs/plugin-react": "^6.1.1",
     "dotenv": "^17.2.3",
     "electron-updater": "^6.8.11",
+    "exceljs": "^4.4.0",
     "express": "^4.21.2",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",

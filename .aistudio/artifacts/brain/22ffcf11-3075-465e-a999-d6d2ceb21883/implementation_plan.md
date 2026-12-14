@@ -1,127 +1,111 @@
-# Writing Studio for Tempo Hobby Mode
+# Personal Finance Sheets Workspace (Work Mode)
 
-A dedicated creative writing workspace inside Tempo's Hobby Mode built specifically for stories, drafts, and outlines, combining a familiar Word/Google Docs formatting experience with project/chapter organization, side-by-side outlines, worldbuilding cards, version snapshots, and distraction-free focus writing.
+Add a dedicated **Sheets** tab (`7`) inside Tempo's **Work Mode** implementing a dynamic English-adapted version of the attached personal finance tracker (`Gestao_Dinheiro`), featuring auto-expanding months, custom accounts and goals, monthly recurring rules, evolution charts, balance/goal alerts, and lossless import/export for Google Sheets (`.xlsx` / `.csv`) and `.json` files.
 
 ---
 
-## User Review & Critical Decisions
+### User Review & Critical Decisions
 
 > [!IMPORTANT]
-> All core product and workflow choices from your answers are locked in below. Review the layout, formatting tools, and storage design before clicking **Proceed**.
-
-- **Organization (Confirmed)**: Story **Projects** containing ordered **Chapters** and **Scenes** (plus standalone Quick Drafts when needed), each with a **linked Outline** and scene synopsis.
-- **Formatting Experience (Confirmed)**: Visual **Word / Google Docs-style rich-text toolbar** (Bold, Italic, Underline, Strikethrough, Headings, Text Alignment, Blockquotes, Bullet & Numbered Lists, Text Highlight, Scene Break Dividers, Undo/Redo) plus standard keyboard shortcuts—zero Markdown knowledge needed.
-- **Storage & Formatting Preservation (Confirmed)**: Primary persistence in a structured **local JSON writing store** inside Tempo's data directory (and included in automatic backups) so **100% of formatting, alignments, outlines, Story Bible cards, and snapshots are saved losslessly**, paired with **one-click export & optional folder sync** to formatted `.html` (Word-openable), `.md`, or `.txt` files.
-- **Included Writer Tools (Confirmed)**:
-  1. Side-by-side **Outline & Story Notes** split panel
-  2. Live **Word Count, Reading Time & Daily/Project Writing Goals**
-  3. **Distraction-Free Focus Mode** with **Typewriter Scrolling** (keeps your active cursor line centered)
-  4. **Story Bible Cards** for Characters, Settings/Locations, and Worldbuilding Lore
-  5. **Draft Version Snapshots** to save, preview, and restore earlier revisions
+> All core product preferences were confirmed during discovery and are locked into this plan:
+> - **English UI with Bilingual Import**: All visible tabs, columns, movement types (`Income`, `Expense`, `Transfer`, `Reserve`), and status indicators render in English to match Work Mode, while the importer automatically maps both Portuguese (`Ganho`, `Gasto`, `Transferência`, `Reserva`, `Livre`, `Casa`, `MB Way`) and English headers from existing Google Sheets/Excel files.
+> - **Google Sheets File Support (`.xlsx`, `.csv`, `.json`)**: Users can export directly from Google Sheets (`File → Download → Microsoft Excel (.xlsx)` or `.csv`) or import structured `.json` files—with an interactive preview and **Merge** (preserve existing + append new) or **Replace** mode before applying changes.
+> - **Fully Dynamic Engine**: Months grow automatically as time progresses or new entries appear (no static 24-month cap), and both **Accounts/Locations** and **Savings Goals** can be added, renamed, reordered, and archived dynamically.
+> - **Recurring Movements, Charts & Alerts**: Includes monthly recurring movement rules (salary, rent, automated savings), interactive evolution charts, and proactive balance/goal alerts.
+> - **Dedicated Finance Scope**: Focused solely on this Personal Finance Sheets workspace in Work Mode (no generic multi-spreadsheet builder).
 
 ---
 
-## 1. Overview & Core Concept
+### 1. Overview & Core Concept
 
-- **What It Does**: Adds a new **Writing** tab to Hobby Mode alongside Dashboard, Calendar, Tasks, and Music. Inside Writing, you can manage multiple creative writing projects (novels, short stories, scripts, essays), organize each project into chapters and scenes, draft in a comfortable Word/Docs-style rich-text editor, keep your outline or Story Bible open beside your draft, track daily word goals, and save revision snapshots before major rewrites.
-- **Target Audience / Persona**: Creative hobby writers using Tempo who want structured story planning and comfortable long-form drafting without learning Markdown syntax or juggling separate note apps.
-- **Key Value**: Brings plotting, character/world notes, drafting, revision safety, and writing habit tracking into one calm dark-mode studio integrated with Tempo's existing Hobby Mode themes and local backups.
+- **What It Does**: Replaces rigid static spreadsheets with a live, local-first financial ledger and planning workspace inside Work Mode (`Sheets`, keyboard shortcut `7`). Every movement automatically updates monthly cashflow summaries, per-account balances, goal allocations, validation checks, charts, and alerts—while remaining 100% compatible with existing Google Sheets / Excel workbooks via import and export.
+- **Target Persona**: Built for individual day-to-day money management across multiple wallets (`MB Way`, `Cash`, bank accounts) and savings envelopes (`Free` plus any number of named goals with optional targets).
+- **Key Value**: Combines the tabular clarity of a spreadsheet with automatic month growth, recurring entries, zero broken formulas, instant integrity checks, and complete local disk persistence + backups.
 
 ---
 
-## 2. User Experience & Visual Design
+### 2. User Experience & Visual Design
 
 - **Key User Flows**:
-  1. **Zero-State & Project Shelf**: Opening the **Writing** tab in Hobby Mode presents a clean project shelf or opens your last active project. Clicking **New Story Project** lets you set a title, genre/logline, and target word goal (or start immediately from a blank chapter).
-  2. **Three-Zone Studio Workspace**:
-     - *Left Binder (Collapsible)*: Project switcher, ordered **Chapters & Scenes** tree (add, rename, reorder, duplicate, or switch status such as Outline / First Draft / Revising / Polished), and quick access to the **Story Bible** (Characters, Settings, Worldbuilding) and **Project Outline**.
-     - *Center Drafting Page*: Familiar Word/Docs formatting toolbar pinned neatly above a centered, comfortable-measure prose canvas (`65ch–75ch`) with typography controls (Serif book face vs. clean Sans, font size, line spacing).
-     - *Right Companion Drawer (Toggleable)*: Tabbed side-by-side panel for **Linked Outline & Scene Beats**, **Story Bible Quick-Reference Cards** (searchable while writing without leaving your sentence), and **Version Snapshots** (save a named checkpoint, inspect previous text, or restore with one click).
-  3. **Focus / Typewriter Mode**: Clicking **Focus Mode** (or pressing `F11` / `Ctrl+Shift+F`) hides the app header, left binder, and side panels, leaving only the quiet drafting page with optional **Typewriter Scrolling** (vertically centering the active line as you type) and subtle unobtrusive word-count progress at the bottom.
-  4. **Schedule & Export Integration**: Writers can export a chapter or compiled manuscript to Word-compatible `.html`, `.md`, or `.txt`, sync a project folder on disk, or create a Tempo Calendar writing block / Hobby Task directly from a project goal.
+  1. **Workspace Sub-Views**: Inside **Sheets**, a clean segmented bar switches between four focused views:
+     - **Ledger (`Movements`)**: High-density editable spreadsheet grid with quick-add row/modal, inline filtering (month, type, account, goal, search, validation status), and live per-row validation indicators.
+     - **Monthly Summary**: Dynamic month-by-month table expanding automatically from the configured start month through the current/latest active month (`Income`, `Expenses`, `Net Flow`, dynamic account columns, `Total`, `In Goals`, `Free`, `Balance Check`), plus a `+ Add Future Month` control for forward forecasting.
+     - **Goals & Accounts**: Side-by-side management of dynamic **Goals** (initial balance, current allocated balance, target amount, progress bar, monthly balance matrix) and **Accounts/Locations** (initial balance, live balance, add/rename/archive), plus **Recurring Monthly Rules**.
+     - **Overview & Charts**: Cashflow bar/line trends, total balance & account-split trajectory, goal progress breakdown, and active financial alerts.
+  2. **Google Sheets Import Flow**: Clicking **Import Sheet** opens a guided modal accepting `.xlsx`, `.csv`, or `.json` files (drag-and-drop or browse). It parses configuration (`startMonth`, initial balances, named goals) and movement records, detects duplicates against existing rows, flags any missing fields, and lets the user pick **Merge (Append New)** or **Replace All** before saving.
+  3. **Export Flow**: Clicking **Export** downloads a multi-tab `.xlsx` workbook (compatible with Google Sheets & Excel), a `.csv` ledger, or a structured `.json` file matching the original template schema.
 
 - **Visual Identity & Theme**:
-  - *Aesthetic Direction*: Calm, low-glare editorial writing studio that honors Tempo's active Hobby Mode pastel dark palette while giving long-form prose a warm, distraction-free reading surface.
-  - *Color Palette & Mood*: Follows the 60-30-10 budget using Tempo's existing CSS theme tokens (`--theme-canvas` for the outer studio desk, `--theme-surface-1` / `--theme-surface-2` for binder and companion panels, `--theme-surface-3` with soft hairline borders for the elevated manuscript sheet, and `--theme-accent` reserved strictly for active chapter selection, primary save/snapshot actions, and goal progress bars).
-  - *Typography & Hierarchy*: Keeps Tempo's existing geometric display and UI sans (`Plus Jakarta Sans` and `DM Sans`) for workspace controls, pairs long-form manuscript prose with a clean, comfortable reading serif (`Lora` / `Georgia` selectable alongside Sans) at `16px–18px` with `1.7` line-height, and renders all word counts, reading times, and goal targets in `JetBrains Mono` with tabular numerals (`tabular-nums`).
-  - *Component & Metadata Discipline*: Clean unboxed metadata separated by typographic dots (`1,420 words · 6 min read · Saved`) instead of cluttered pill badges; single-line toolbar buttons with clear tooltips; no decorative status dots or thick left accent stripes.
-
-- **Interactive Feedback & Motion**:
-  - Debounced auto-save indicator (`Saving…` → `Saved`) with instant local commit on chapter switch or snapshot creation.
-  - Smooth ≤180ms panel transitions and reduced-motion compliance (`prefers-reduced-motion`).
-  - Non-blocking toast confirmations for snapshot restoration, export completion, and folder sync.
+  - *Aesthetic Direction*: Crisp, single-elevation dark financial workstation aligned seamlessly with Tempo's active Work Mode pastel theme (`--theme-canvas`, `--theme-surface-*`, `--theme-accent*`).
+  - *Typography & Tabular Discipline*: `Plus Jakarta Sans` for section titles, `DM Sans` for readable ledger text, and `JetBrains Mono` (`tabular-nums`) for all currency amounts (`€`), dates, and monthly columns so decimal points align vertically.
+  - *Zero-Pill & Single-Elevation Rules*: Flat containers with 1px hairline borders (no nested card shadows or pill-badge clutter around metadata). Metadata and validation states render as clean inline text/icons paired with semantic colors—Green (`#16A34A`) for positive net flow / `OK` / reached goals, Amber (`#D97706`) for low balance or incomplete fields, Crimson (`#DC2626`) for negative balances or reconciliation mismatches.
+  - *State Completeness*: Dedicated empty state with two clear actions (`Add First Movement` or `Import from Google Sheets`), skeleton loading rows matching table geometry, and live search/filter controls.
 
 ---
 
-## 3. Key Product Decisions & Trade-Offs
+### 3. Key Product Decisions & Trade-Offs
 
-- **Decision 1: Dedicated Rich-Text Engine vs. Plain Textarea**
-  - *Chosen Approach*: A structured ProseMirror/TipTap rich-text editor configured specifically for Word/Docs-style formatting (headings, inline formatting, alignment, blockquotes, lists, highlights, scene dividers, undo/redo, and clean paste normalization).
-  - *Why*: Raw browser `contentEditable` elements suffer from cursor jumps, broken undo stacks, and messy HTML when pasting from Word or web pages. A dedicated rich-text editor ensures rock-solid typing, reliable shortcuts (`Ctrl+B/I/U`), and clean structured output.
-  - *Alternatives Considered*: Plain textarea with Markdown syntax (rejected because you prefer visual Word/Docs formatting without learning Markdown) or raw `execCommand` (rejected due to browser inconsistencies).
+- **Computed Ledger Engine vs. Cell-Formula Spreadsheet**
+  - *Chosen Approach*: Store clean structured records (configuration, accounts, goals, movements, recurring rules) and compute all monthly summaries, goal balances, and cross-checks deterministically on the fly.
+  - *Why*: Eliminates broken cell references when inserting rows, adding new accounts/goals, or expanding beyond 24 months, while guaranteeing `sum(accounts) === sum(goals + Free)` integrity.
+  - *Alternatives Considered*: Storing raw Excel cell formulas (`A1+B1`); rejected because dynamic accounts, goals, and auto-growing months would constantly break static ranges.
 
-- **Decision 2: Primary Storage Format & File Compatibility**
-  - *Chosen Approach*: Store projects, formatted rich-text scenes (clean sanitized HTML + editor JSON), linked outlines, Story Bible cards, daily word-count logs, and snapshots in a dedicated local `writing-store.json` file alongside `calendar-store.json`, automatically included in Tempo's backup snapshots and portable bundle export. Provide one-click export / optional folder sync to formatted `.html` (opens directly in Microsoft Word and Google Docs with formatting intact), `.md`, and `.txt`.
-  - *Why*: Plain `.txt` cannot preserve rich formatting, and pure `.md` strips underlines, alignments, and structured project metadata (outlines, character cards, snapshots). Storing rich documents in JSON guarantees zero formatting loss, while `.html` / `.md` / `.txt` export gives you portable standalone files whenever needed.
-  - *Alternatives Considered*: Storing only `.txt` or `.md` files as primary storage (rejected because Word/Docs formatting like alignment, underline, highlights, and revision history would be lost).
+- **File-Based Google Sheets Import (`.xlsx` / `.csv` / `.json`) vs. Live Google OAuth Sync**
+  - *Chosen Approach*: Local parsing and export of `.xlsx` (multi-sheet Google Sheets/Excel workbooks), `.csv`, and structured `.json` files directly in Tempo.
+  - *Why*: Preserves Tempo's zero-cloud, offline-first Electron architecture with no OAuth consent setup, while directly importing the user's existing Google Sheets template and exporting back cleanly.
+  - *Alternatives Considered*: Requiring Google Workspace OAuth; avoided to prevent external dependency and credential overhead for a local desktop app.
 
-- **Decision 3: Hobby Mode Navigation Placement**
-  - *Chosen Approach*: Add **Writing** as a top-level tab in Hobby Mode (`Dashboard`, `Calendar`, `Tasks`, `Music`, `Writing`) and include a compact Writing summary card in Hobby Mode's Dashboard.
-  - *Why*: Keeps creative writing one click away in Hobby Mode while keeping Work Mode completely clean and focused on productivity.
+- **Idempotent Recurring Materialization**
+  - *Chosen Approach*: Recurring rules track a deterministic `(ruleId, YYYY-MM)` marker and automatically materialize due entries when opening a new month (or on demand for upcoming months), rather than duplicating rows or treating recurring items as virtual-only ghosts.
+  - *Why*: Users can edit or delete a specific month's realized occurrence (e.g., a bonus or adjusted bill) without breaking the recurring template.
 
 ---
 
-## 4. Technical Architecture & Data Strategy *(Technical Reference)*
+### 4. Technical Architecture & Data Strategy *(Technical Reference)*
 
 - **Architecture & Component Diagram**:
-
 ```text
-┌───────────────────────────────────────────────────────────────────────────┐
-│                         Tempo Hobby Mode Shell                            │
-│  HeaderBar (Work · Hobby Switcher, Tab Bar: ... | Music | Writing)        │
-└────────────────────────────────────┬──────────────────────────────────────┘
-                                     │
-┌────────────────────────────────────▼──────────────────────────────────────┐
-│                       Writing Studio Workspace                            │
-│  ┌──────────────────┐  ┌─────────────────────────┐  ┌──────────────────┐  │
-│  │  Project Binder  │  │  Word/Docs Rich Editor  │  │ Companion Drawer │  │
-│  │  - Projects      │  │  - Formatting Toolbar   │  │ - Linked Outline │  │
-│  │  - Chapters &    │  │  - Typography & Spacing │  │ - Story Notes    │  │
-│  │    Scenes Tree   │  │  - Typewriter Focus Mode│  │ - Story Bible    │  │
-│  │  - Story Bible   │  │  - Live Word/Time/Goals │  │   (Characters,   │  │
-│  │    Entry Points  │  │                         │  │    Settings,Lore)│  │
-│  └────────┬─────────┘  └────────────┬────────────┘  │ - Version History│  │
-│           │                         │               └────────┬─────────┘  │
-│           └─────────────────────────┼────────────────────────┘            │
-│                                     ▼                                     │
-│                     Writing State & Autosave Queue                        │
-└─────────────────────────────────────┬─────────────────────────────────────┘
-                                      │ REST API (/api/writing/*)
-┌─────────────────────────────────────▼─────────────────────────────────────┐
-│                      Local Express Server & Storage                       │
-│  - Validated Writing Store (data/writing-store.json)                      │
-│  - Folder Export / Sync (.html / .md / .txt with path confinement)        │
-│  - Integrated Backup Service (snapshot & restore alongside calendar data) │
-└───────────────────────────────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────────┐
+│ Tempo Desktop & Web App Shell (Work Mode Tab 7: "Sheets")               │
+├─────────────────────────────────────────────────────────────────────────┤
+│  ┌───────────────────────┐   ┌───────────────────────────────────────┐  │
+│  │ Finance Engine        │   │ Import / Export Adapters              │  │
+│  │ - Auto Month Horizon  │◄──┤ - .xlsx / .csv (Google Sheets/Excel)  │  │
+│  │ - Ledger Validation   │   │ - .json (Structured Template Schema)  │  │
+│  │ - Monthly & Goal Rollup   │ - Bilingual PT/EN Header & Type Map   │  │
+│  │ - Alert Evaluator     │   └───────────────────────────────────────┘  │
+│  └──────────┬────────────┘                                              │
+│             ▼                                                           │
+│  ┌───────────────────────────────────────────────────────────────────┐  │
+│  │ Sheets Workspace View                                             │  │
+│  │ [Movements Grid] [Monthly Summary] [Goals & Accounts] [Charts]    │  │
+│  └──────────┬────────────────────────────────────────────────────────┘  │
+└─────────────┼───────────────────────────────────────────────────────────┘
+              │ REST JSON (/api/sheets)
+              ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│ Local Express Server & Atomic Disk Persistence                          │
+│ - Validation & Normalization Store ──► data/sheets-store.json           │
+│ - Unified Backup Service           ──► Auto-Backup & Portable Bundles   │
+└─────────────────────────────────────────────────────────────────────────┘
 ```
 
 - **Data Model & State**:
-  - **WritingProject**: ID, title, logline/summary, genre, target word goal, daily word goal, optional export folder path, active chapter/scene pointer, timestamps.
-  - **WritingChapter**: ID, project ID, title, order index, outline summary/beats, collapsed state.
-  - **WritingScene**: ID, chapter ID, title, order index, status (`outline`, `draft`, `revising`, `final`), rich formatted content (sanitized HTML), plain-text word/character counts, linked outline notes/beats, linked Story Bible card IDs, timestamps.
-  - **StoryBibleCard**: ID, project ID, category (`character`, `setting`, `worldbuilding`, `plot`), name, short role/tagline, rich/structured details & traits, tags.
-  - **WritingSnapshot**: ID, scene ID (or project ID), label (manual note or auto-timestamp), saved HTML content, word count at snapshot time, created timestamp.
-  - **WritingGoalLog**: Date (`YYYY-MM-DD`) mapped to net words written that day for goal progress bars.
+  - **SheetConfiguration**: `startMonth` (`YYYY-MM`), `currency` (`EUR`), `extraFutureMonths` (user-controlled lookahead beyond current month), and `lowBalanceThresholdEur`.
+  - **AccountLocation**: `id`, `name` (e.g., `MB Way`, `Cash`, plus user-added accounts), `initialBalanceEur`, `archived`, `order`.
+  - **SavingsGoal**: `id`, `name` (`Free` system envelope + user-created goals), `initialBalanceEur`, `targetEur` (`null` or positive number), `isDefaultFree`, `archived`, `order`.
+  - **FinanceMovement**: `id`, `date` (`YYYY-MM-DD`), `type` (`income` | `expense` | `transfer` | `reserve`), `description`, `amountEur` (positive number), `locationId`, `toLocationId`, `goalId`, `toGoalId`, `recurringRuleId`, `recurringMonth`.
+  - **RecurringRule**: `id`, `active`, `dayOfMonth` (`1..28`), `type`, `description`, `amountEur`, `locationId`, `toLocationId`, `goalId`, `toGoalId`, `startMonth`, `endMonth`.
+  - **Derived Outputs (never stale)**: Dynamic month list (`startMonth` → latest active/current month + lookahead), per-month `Income`, `Expenses`, `Net Flow`, per-account closing balances, per-goal closing balances, `Total`, `In Goals`, `Free`, `Balance Check`, per-row `Validation`, and proactive **Alerts** (`negative-account`, `negative-free`, `low-balance`, `goal-reached`, `reconciliation-mismatch`, `invalid-movements`).
 
 - **Interactive Component & State Mapping**:
-  - *Toolbar & Keyboard Shortcuts* → Dispatches rich-text formatting commands (`bold`, `italic`, `underline`, `strike`, `highlight`, `heading 1-3`, `align left/center/right/justify`, `blockquote`, `ordered/bullet list`, `scene break`, `undo/redo`) and immediately updates live word/character counts and reading time (`~225 wpm`).
-  - *Binder Drag/Move & Scene Creation* → Reorders chapters/scenes optimistically in state and persists via server API; selecting a scene flushes pending autosave before loading the next document cleanly without cross-contaminating undo history.
-  - *Side-by-Side Outline & Story Bible* → Edits to scene outline beats, scratch notes, or character/setting cards save directly into the project store and remain visible while typing in the center editor.
-  - *Snapshots Panel* → Clicking **Save Snapshot** records an immutable revision copy; clicking any snapshot opens a clean preview & diff comparison view with **Restore This Revision** (automatically capturing a safety snapshot of the current draft before restoring).
-  - *Focus & Typewriter Mode* → Toggles fullscreen distraction-free overlay (`Escape` or exit button restores normal layout) and smoothly centers the active caret line inside the viewport after typing/cursor movement when Typewriter Scrolling is enabled.
-  - *Backup & Export* → Integrates `writing-store.json` into Tempo's existing backup/restore pipeline so auto-backups on close protect all stories, plus direct download/folder export to formatted `.html`, `.md`, and `.txt`.
+  - **Ledger Grid & Entry Modal**: Creating, inline-editing, or deleting a movement optimistically updates state and persists to `/api/sheets`, immediately recalculating monthly summaries, goal balances, charts, and alerts.
+  - **Recurring Rules Manager**: Toggling, adding, or clicking `Apply Pending Months` materializes missing entries up to the active month idempotently and displays a toast summary.
+  - **Dynamic Accounts & Goals Editor**: Adding, renaming, archiving, or editing initial balances and targets immediately re-indexes columns in Monthly Summary and Goals matrices; archived items with historical balances stay preserved safely.
+  - **Google Sheets Import / Export Modal**: Parses `.xlsx`, `.csv`, or `.json` files in-memory, presents a reconciliation preview (`accounts`, `goals`, `new rows`, `skipped duplicates`), commits via `Merge` or `Replace`, and exports multi-tab `.xlsx`, `.csv`, or `.json`.
+  - **Backup Integration**: Snapshot creation, restore (`Replace` / `Merge`), and portable full-bundle export automatically include `sheets-store.json` alongside calendar, writing, and music data.
 
-- **Security & Reliability Safeguards**:
-  - Rich-text HTML persisted and rendered in the editor or exported previews is strictly sanitized to an allowlist of safe formatting tags and alignment styles, stripping scripts, event handlers, and unsafe URLs.
-  - All backend writing endpoints validate payload shapes and length limits before writing atomically to disk.
-  - Optional local folder export resolves paths safely inside the configured export directory so filenames derived from story or chapter titles cannot traverse outside the target folder.
+- **Security & Data Integrity Safeguards**:
+  - All spreadsheet imports strictly validate file size, numeric bounds, and schema fields, ignoring untrusted prototype keys and rejecting malformed dates or negative amounts.
+  - CSV and Excel exports neutralize leading formula characters (`=`, `+`, `-`, `@`) on text fields like descriptions and names so exported files remain safe when opened in Google Sheets or Excel.
+  - All local persistence uses queued atomic temp-file writes inside the configured application data directory, ensuring existing ledger records are never wiped on partial failure or empty fields.

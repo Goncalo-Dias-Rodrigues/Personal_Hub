@@ -60,7 +60,7 @@ export function WritingView({
   createProjectSignal,
   onScheduleWritingSession,
 }: WritingViewProps) {
-  const { showToast } = useCalendar();
+  const { showToast, reloadRevision } = useCalendar();
 
   const [store, setStore] = useState<WritingStore | null>(null);
   const [loading, setLoading] = useState(true);
@@ -115,7 +115,7 @@ export function WritingView({
 
   useEffect(() => {
     void loadStore();
-  }, [loadStore]);
+  }, [loadStore, reloadRevision]);
 
   // Triggered by top-bar primary button ("New Story")
   const prevSignalRef = useRef(createProjectSignal);

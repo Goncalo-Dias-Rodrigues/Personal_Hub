@@ -1,27 +1,41 @@
 import {
+  ArrowDownUp,
   Briefcase,
   Check,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Database,
   Disc3,
+  GripVertical,
   HardDriveDownload,
   Headphones,
   History,
   LayoutGrid,
+  Lock,
   Palette,
   PanelLeft,
+  RotateCcw,
   ShieldCheck,
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useCalendar } from '../context/CalendarContext';
-import type { AppMode, BackupManifest } from '../types/calendar';
+import type {
+  AppMode,
+  AppWorkspaceMode,
+  BackupManifest,
+} from '../types/calendar';
 import {
   getAvailableRewindYears,
   getDefaultRewindYear,
   type RewindKind,
   type RewindYearSelection,
 } from '../utils/rewindStats';
+import {
+  WORKSPACE_TAB_LABELS,
+  normalizeModeTabOrder,
+} from '../utils/taskMode';
 import {
   PASTEL_DARK_THEMES,
   type PastelThemeId,
@@ -67,6 +81,9 @@ export function SettingsModal({
     plusMinusNext,
   } = useCalendar();
   const [themeTarget, setThemeTarget] = useState<AppMode>(appMode);
+  const [tabOrderTarget, setTabOrderTarget] = useState<AppMode>(appMode);
+  const [draggingTab, setDraggingTab] = useState<AppWorkspaceMode | null>(null);
+  const [dragOverTab, setDragOverTab] = useState<AppWorkspaceMode | null>(null);
   const [rewindYear, setRewindYear] = useState<RewindYearSelection>(() =>
     getDefaultRewindYear()
   );
@@ -91,8 +108,69 @@ export function SettingsModal({
   useEffect(() => {
     if (open) {
       setThemeTarget(appMode);
+      setTabOrderTarget(appMode);
+      setDraggingTab(null);
+      setDragOverTab(null);
     }
   }, [open, appMode]);
+
+  const orderedTabsForTarget = useMemo(
+    () =>
+      normalizeModeTabOrder(
+        tabOrderTarget,
+        tabOrderTarget === 'hobby' ? settings.hobbyTabOrder : settings.workTabOrder
+      ),
+    [tabOrderTarget, settings.workTabOrder, settings.hobbyTabOrder]
+  );
+
+  const defaultTabsForTarget = useMemo(
+    () => normalizeModeTabOrder(tabOrderTarget),
+    [tabOrderTarget]
+  );
+
+  const isCustomTabOrder = useMemo(
+    () =>
+      orderedTabsForTarget.some(
+        (tab, idx) => defaultTabsForTarget[idx] !== tab
+      ),
+    [orderedTabsForTarget, defaultTabsForTarget]
+  );
+
+  function saveTabOrderForTarget(nextOrder: AppWorkspaceMode[]) {
+    const normalized = normalizeModeTabOrder(tabOrderTarget, nextOrder);
+    if (tabOrderTarget === 'hobby') {
+      void updateSettings({ hobbyTabOrder: normalized });
+    } else {
+      void updateSettings({ workTabOrder: normalized });
+    }
+  }
+
+  function moveTabByOffset(index: number, delta: -1 | 1) {
+    if (index <= 0) return; // Dashboard stays fixed at index 0
+    const targetIndex = index + delta;
+    if (targetIndex < 1 || targetIndex >= orderedTabsForTarget.length) return;
+    const next = [...orderedTabsForTarget];
+    const [moved] = next.splice(index, 1);
+    next.splice(targetIndex, 0, moved);
+    saveTabOrderForTarget(next);
+  }
+
+  function handleDropReorder(targetTab: AppWorkspaceMode) {
+    if (!draggingTab || draggingTab === 'dashboard' || targetTab === 'dashboard') {
+      setDraggingTab(null);
+      setDragOverTab(null);
+      return;
+    }
+    const fromIndex = orderedTabsForTarget.indexOf(draggingTab);
+    const toIndex = orderedTabsForTarget.indexOf(targetTab);
+    setDraggingTab(null);
+    setDragOverTab(null);
+    if (fromIndex < 1 || toIndex < 1 || fromIndex === toIndex) return;
+    const next = [...orderedTabsForTarget];
+    const [moved] = next.splice(fromIndex, 1);
+    next.splice(toIndex, 0, moved);
+    saveTabOrderForTarget(next);
+  }
 
   async function handleRunBackupFromSettings() {
     setBackingUp(true);
@@ -315,6 +393,145 @@ export function SettingsModal({
                 >
                   24H
                 </button>
+              </div>
+            </div>
+
+            {/* Navigation Tab Order */}
+            <div className="p-3.5 rounded-xl bg-[#0B101B] border border-white/[0.08] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
+                  <ArrowDownUp size={14} className="text-blue-400 shrink-0" />
+                  <span>Navigation Tab Order</span>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {isCustomTabOrder && (
+                    <button
+                      type="button"
+                      onClick={() => saveTabOrderForTarget(defaultTabsForTarget)}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-slate-300 hover:text-white bg-[#141C2B] hover:bg-[#1C273C] border border-white/[0.08] transition-colors whitespace-nowrap"
+                    >
+                      <RotateCcw size={11} />
+                      <span>Reset</span>
+                    </button>
+                  )}
+                  <div className="flex items-center p-0.5 rounded-lg bg-[#111827] border border-white/[0.08]">
+                    <button
+                      type="button"
+                      onClick={() => setTabOrderTarget('work')}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                        tabOrderTarget === 'work'
+                          ? 'bg-blue-600 text-white'
+                          : 'text-slate-400 hover:text-slate-100'
+                      }`}
+                    >
+                      <Briefcase size={12} />
+                      <span>Work</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTabOrderTarget('hobby')}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                        tabOrderTarget === 'hobby'
+                          ? 'bg-blue-600 text-white'
+                          : 'text-slate-400 hover:text-slate-100'
+                      }`}
+                    >
+                      <Headphones size={12} />
+                      <span>Hobby</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <p className="text-[11px] text-slate-400">
+                Drag rows or use the arrows to reorder tabs and number shortcuts (1–{orderedTabsForTarget.length}). Dashboard stays fixed first.
+              </p>
+
+              <div className="divide-y divide-white/[0.06] rounded-lg border border-white/[0.08] bg-[#111827] overflow-hidden">
+                {orderedTabsForTarget.map((tabId, idx) => {
+                  const isDashboard = tabId === 'dashboard';
+                  const isDragTarget = dragOverTab === tabId && draggingTab !== tabId;
+                  return (
+                    <div
+                      key={tabId}
+                      draggable={!isDashboard}
+                      onDragStart={(e) => {
+                        if (isDashboard) {
+                          e.preventDefault();
+                          return;
+                        }
+                        setDraggingTab(tabId);
+                        e.dataTransfer.effectAllowed = 'move';
+                      }}
+                      onDragOver={(e) => {
+                        if (isDashboard || !draggingTab) return;
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = 'move';
+                        if (dragOverTab !== tabId) setDragOverTab(tabId);
+                      }}
+                      onDragLeave={() => {
+                        if (dragOverTab === tabId) setDragOverTab(null);
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        handleDropReorder(tabId);
+                      }}
+                      onDragEnd={() => {
+                        setDraggingTab(null);
+                        setDragOverTab(null);
+                      }}
+                      className={`px-3 py-2 flex items-center justify-between gap-2 transition-colors ${
+                        isDashboard
+                          ? 'bg-[#0F1624] text-slate-300'
+                          : 'hover:bg-white/[0.03] cursor-grab active:cursor-grabbing'
+                      } ${isDragTarget ? 'bg-blue-500/15' : ''} ${
+                        draggingTab === tabId ? 'opacity-50' : ''
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {isDashboard ? (
+                          <Lock size={13} className="text-slate-500 shrink-0" />
+                        ) : (
+                          <GripVertical size={13} className="text-slate-500 shrink-0" />
+                        )}
+                        <span className="font-mono-tabular text-[11px] text-slate-500 w-3 shrink-0">
+                          {idx + 1}
+                        </span>
+                        <span className="text-xs font-medium text-slate-100 truncate">
+                          {WORKSPACE_TAB_LABELS[tabId]}
+                        </span>
+                      </div>
+
+                      {isDashboard ? (
+                        <span className="font-mono-tabular text-[11px] text-slate-500 shrink-0">
+                          Fixed
+                        </span>
+                      ) : (
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            disabled={idx <= 1}
+                            onClick={() => moveTabByOffset(idx, -1)}
+                            aria-label={`Move ${WORKSPACE_TAB_LABELS[tabId]} left`}
+                            className="p-1 rounded text-slate-400 hover:text-white hover:bg-white/[0.08] disabled:opacity-25 disabled:pointer-events-none transition-colors"
+                          >
+                            <ChevronUp size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx >= orderedTabsForTarget.length - 1}
+                            onClick={() => moveTabByOffset(idx, 1)}
+                            aria-label={`Move ${WORKSPACE_TAB_LABELS[tabId]} right`}
+                            className="p-1 rounded text-slate-400 hover:text-white hover:bg-white/[0.08] disabled:opacity-25 disabled:pointer-events-none transition-colors"
+                          >
+                            <ChevronDown size={13} />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </div>
 

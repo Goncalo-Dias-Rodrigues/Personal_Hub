@@ -510,12 +510,8 @@ export function MusicView({
         setPendingCoverDataUrl(null);
       }
 
-      const matched = latestLibrary.albums.find(
-        (a) => a.title.toLowerCase() === albumTitle.trim().toLowerCase()
-      );
       setLibrary(latestLibrary);
-      setAlbumCoverUrl(matched?.coverUrl);
-      setOriginalAlbumTitle(albumTitle.trim());
+      resetAlbumForm();
       setStatusNotice(
         `Saved "${albumTitle.trim()}"${
           ratingPayload !== null ? ` (${formatRating(ratingPayload)}/10)` : ''
@@ -1597,6 +1593,10 @@ export function MusicView({
                           aria-label="Pick album release date"
                           value={ddMmYyyyToIso(albumDate)}
                           onChange={(e) => {
+                            if (!e.target.value) {
+                              if (ddMmYyyyToIso(albumDate)) setAlbumDate('');
+                              return;
+                            }
                             const formatted = isoToDdMmYyyy(e.target.value);
                             if (formatted) setAlbumDate(formatted);
                           }}
@@ -2067,6 +2067,12 @@ export function MusicView({
       )}
 
       <MusicAlbumModal
+        key={
+          albumModalState.open
+            ? albumModalState.album?.id ??
+              `new-${albumModalState.presetArtist ?? ''}-${albumModalState.presetTitle ?? ''}`
+            : 'closed'
+        }
         open={albumModalState.open}
         initialAlbum={albumModalState.album}
         presetArtist={albumModalState.presetArtist}

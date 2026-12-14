@@ -1,0 +1,853 @@
+{
+  "schema_version": "1.0",
+  "document_type": "personal_finance_tracker",
+  "source_file": "Gestao_Dinheiro.xlsx",
+  "language": "pt-PT",
+  "currency": "EUR",
+  "description": "Exportação estruturada do livro Gestão do meu dinheiro. Os dados são valores, não fórmulas do Excel.",
+  "configuration": {
+    "start_month": "2026-11-01",
+    "summary_months": 24,
+    "initial_balances_eur": {
+      "MB Way": 0,
+      "Casa": 0,
+      "total": 0
+    },
+    "goals": [
+      {
+        "number": 0,
+        "name": "Livre",
+        "initial_balance_eur": 0,
+        "target_eur": null
+      },
+      {
+        "number": 1,
+        "name": "Objetivo 1",
+        "initial_balance_eur": 0,
+        "target_eur": null
+      },
+      {
+        "number": 2,
+        "name": "Objetivo 2",
+        "initial_balance_eur": 0,
+        "target_eur": null
+      },
+      {
+        "number": 3,
+        "name": "Objetivo 3",
+        "initial_balance_eur": 0,
+        "target_eur": null
+      },
+      {
+        "number": 4,
+        "name": "Objetivo 4",
+        "initial_balance_eur": 0,
+        "target_eur": null
+      },
+      {
+        "number": 5,
+        "name": "Objetivo 5",
+        "initial_balance_eur": 0,
+        "target_eur": null
+      },
+      {
+        "number": 6,
+        "name": "Objetivo 6",
+        "initial_balance_eur": 0,
+        "target_eur": null
+      },
+      {
+        "number": 7,
+        "name": "Objetivo 7",
+        "initial_balance_eur": 0,
+        "target_eur": null
+      },
+      {
+        "number": 8,
+        "name": "Objetivo 8",
+        "initial_balance_eur": 0,
+        "target_eur": null
+      },
+      {
+        "number": 9,
+        "name": "Objetivo 9",
+        "initial_balance_eur": 0,
+        "target_eur": null
+      },
+      {
+        "number": 10,
+        "name": "Objetivo 10",
+        "initial_balance_eur": 0,
+        "target_eur": null
+      }
+    ],
+    "movement_types": {
+      "Ganho": "Dinheiro que entra (salário, prenda...).",
+      "Gasto": "Dinheiro que sai.",
+      "Transferência": "Passar dinheiro entre MB Way e Casa (levantar ou depositar).",
+      "Reserva": "Mudar dinheiro de um objetivo para outro (ex.: Livre → Carro)."
+    }
+  },
+  "movements": {
+    "count": 0,
+    "columns": [
+      "Data",
+      "Mês",
+      "Tipo",
+      "Descrição",
+      "Valor (€)",
+      "Local",
+      "Para o local (só Transferência)",
+      "Objetivo (vazio = Livre)",
+      "Para o objetivo (só Reserva)",
+      "Verificação",
+      "Objetivo usado"
+    ],
+    "records": []
+  },
+  "monthly_summary": {
+    "description": "Valores calculados e guardados no Excel no momento da conversão.",
+    "records": [
+      {
+        "Mês": "2026-11-01",
+        "Ganhos": 0,
+        "Gastos": 0,
+        "Ganhos − Gastos": 0,
+        "MB Way": 0,
+        "Casa": 0,
+        "Total": 0,
+        "Em objetivos": 0,
+        "Livre": 0,
+        "Confere": "OK"
+      },
+      {
+        "Mês": "2026-12-01",
+        "Ganhos": 0,
+        "Gastos": 0,
+        "Ganhos − Gastos": 0,
+        "MB Way": 0,
+        "Casa": 0,
+        "Total": 0,
+        "Em objetivos": 0,
+        "Livre": 0,
+        "Confere": "OK"
+      },
+      {
+        "Mês": "2027-01-01",
+        "Ganhos": 0,
+        "Gastos": 0,
+        "Ganhos − Gastos": 0,
+        "MB Way": 0,
+        "Casa": 0,
+        "Total": 0,
+        "Em objetivos": 0,
+        "Livre": 0,
+        "Confere": "OK"
+      },
+      {
+        "Mês": "2027-02-01",
+        "Ganhos": 0,
+        "Gastos": 0,
+        "Ganhos − Gastos": 0,
+        "MB Way": 0,
+        "Casa": 0,
+        "Total": 0,
+        "Em objetivos": 0,
+        "Livre": 0,
+        "Confere": "OK"
+      },
+      {
+        "Mês": "2027-03-01",
+        "Ganhos": 0,
+        "Gastos": 0,
+        "Ganhos − Gastos": 0,
+        "MB Way": 0,
+        "Casa": 0,
+        "Total": 0,
+        "Em objetivos": 0,
+        "Livre": 0,
+        "Confere": "OK"
+      },
+      {
+        "Mês": "2027-04-01",
+        "Ganhos": 0,
+        "Gastos": 0,
+        "Ganhos − Gastos": 0,
+        "MB Way": 0,
+        "Casa": 0,
+        "Total": 0,
+        "Em objetivos": 0,
+        "Livre": 0,
+        "Confere": "OK"
+      },
+      {
+        "Mês": "2027-05-01",
+        "Ganhos": 0,
+        "Gastos": 0,
+        "Ganhos − Gastos": 0,
+        "MB Way": 0,
+        "Casa": 0,
+        "Total": 0,
+        "Em objetivos": 0,
+        "Livre": 0,
+        "Confere": "OK"
+      },
+      {
+        "Mês": "2027-06-01",
+        "Ganhos": 0,
+        "Gastos": 0,
+        "Ganhos − Gastos": 0,
+        "MB Way": 0,
+        "Casa": 0,
+        "Total": 0,
+        "Em objetivos": 0,
+        "Livre": 0,
+        "Confere": "OK"
+      },
+      {
+        "Mês": "2027-07-01",
+        "Ganhos": 0,
+        "Gastos": 0,
+        "Ganhos − Gastos": 0,
+        "MB Way": 0,
+        "Casa": 0,
+        "Total": 0,
+        "Em objetivos": 0,
+        "Livre": 0,
+        "Confere": "OK"
+      },
+      {
+        "Mês": "2027-08-01",
+        "Ganhos": 0,
+        "Gastos": 0,
+        "Ganhos − Gastos": 0,
+        "MB Way": 0,
+        "Casa": 0,
+        "Total": 0,
+        "Em objetivos": 0,
+        "Livre": 0,
+        "Confere": "OK"
+      },
+      {
+        "Mês": "2027-09-01",
+        "Ganhos": 0,
+        "Gastos": 0,
+        "Ganhos − Gastos": 0,
+        "MB Way": 0,
+        "Casa": 0,
+        "Total": 0,
+        "Em objetivos": 0,
+        "Livre": 0,
+        "Confere": "OK"
+      },
+      {
+        "Mês": "2027-10-01",
+        "Ganhos": 0,
+        "Gastos": 0,
+        "Ganhos − Gastos": 0,
+        "MB Way": 0,
+        "Casa": 0,
+        "Total": 0,
+        "Em objetivos": 0,
+        "Livre": 0,
+        "Confere": "OK"
+      },
+      {
+        "Mês": "2027-11-01",
+        "Ganhos": 0,
+        "Gastos": 0,
+        "Ganhos − Gastos": 0,
+        "MB Way": 0,
+        "Casa": 0,
+        "Total": 0,
+        "Em objetivos": 0,
+        "Livre": 0,
+        "Confere": "OK"
+      },
+      {
+        "Mês": "2027-12-01",
+        "Ganhos": 0,
+        "Gastos": 0,
+        "Ganhos − Gastos": 0,
+        "MB Way": 0,
+        "Casa": 0,
+        "Total": 0,
+        "Em objetivos": 0,
+        "Livre": 0,
+        "Confere": "OK"
+      },
+      {
+        "Mês": "2028-01-01",
+        "Ganhos": 0,
+        "Gastos": 0,
+        "Ganhos − Gastos": 0,
+        "MB Way": 0,
+        "Casa": 0,
+        "Total": 0,
+        "Em objetivos": 0,
+        "Livre": 0,
+        "Confere": "OK"
+      },
+      {
+        "Mês": "2028-02-01",
+        "Ganhos": 0,
+        "Gastos": 0,
+        "Ganhos − Gastos": 0,
+        "MB Way": 0,
+        "Casa": 0,
+        "Total": 0,
+        "Em objetivos": 0,
+        "Livre": 0,
+        "Confere": "OK"
+      },
+      {
+        "Mês": "2028-03-01",
+        "Ganhos": 0,
+        "Gastos": 0,
+        "Ganhos − Gastos": 0,
+        "MB Way": 0,
+        "Casa": 0,
+        "Total": 0,
+        "Em objetivos": 0,
+        "Livre": 0,
+        "Confere": "OK"
+      },
+      {
+        "Mês": "2028-04-01",
+        "Ganhos": 0,
+        "Gastos": 0,
+        "Ganhos − Gastos": 0,
+        "MB Way": 0,
+        "Casa": 0,
+        "Total": 0,
+        "Em objetivos": 0,
+        "Livre": 0,
+        "Confere": "OK"
+      },
+      {
+        "Mês": "2028-05-01",
+        "Ganhos": 0,
+        "Gastos": 0,
+        "Ganhos − Gastos": 0,
+        "MB Way": 0,
+        "Casa": 0,
+        "Total": 0,
+        "Em objetivos": 0,
+        "Livre": 0,
+        "Confere": "OK"
+      },
+      {
+        "Mês": "2028-06-01",
+        "Ganhos": 0,
+        "Gastos": 0,
+        "Ganhos − Gastos": 0,
+        "MB Way": 0,
+        "Casa": 0,
+        "Total": 0,
+        "Em objetivos": 0,
+        "Livre": 0,
+        "Confere": "OK"
+      },
+      {
+        "Mês": "2028-07-01",
+        "Ganhos": 0,
+        "Gastos": 0,
+        "Ganhos − Gastos": 0,
+        "MB Way": 0,
+        "Casa": 0,
+        "Total": 0,
+        "Em objetivos": 0,
+        "Livre": 0,
+        "Confere": "OK"
+      },
+      {
+        "Mês": "2028-08-01",
+        "Ganhos": 0,
+        "Gastos": 0,
+        "Ganhos − Gastos": 0,
+        "MB Way": 0,
+        "Casa": 0,
+        "Total": 0,
+        "Em objetivos": 0,
+        "Livre": 0,
+        "Confere": "OK"
+      },
+      {
+        "Mês": "2028-09-01",
+        "Ganhos": 0,
+        "Gastos": 0,
+        "Ganhos − Gastos": 0,
+        "MB Way": 0,
+        "Casa": 0,
+        "Total": 0,
+        "Em objetivos": 0,
+        "Livre": 0,
+        "Confere": "OK"
+      },
+      {
+        "Mês": "2028-10-01",
+        "Ganhos": 0,
+        "Gastos": 0,
+        "Ganhos − Gastos": 0,
+        "MB Way": 0,
+        "Casa": 0,
+        "Total": 0,
+        "Em objetivos": 0,
+        "Livre": 0,
+        "Confere": "OK"
+      }
+    ]
+  },
+  "goals_monthly_balances": {
+    "description": "Valores calculados e guardados no Excel no momento da conversão.",
+    "records": [
+      {
+        "Mês": "2026-11-01",
+        "Livre": 0,
+        "Objetivo 1": 0,
+        "Objetivo 2": 0,
+        "Objetivo 3": 0,
+        "Objetivo 4": 0,
+        "Objetivo 5": 0,
+        "Objetivo 6": 0,
+        "Objetivo 7": 0,
+        "Objetivo 8": 0,
+        "Objetivo 9": 0,
+        "Objetivo 10": 0,
+        "Total": 0
+      },
+      {
+        "Mês": "2026-12-01",
+        "Livre": 0,
+        "Objetivo 1": 0,
+        "Objetivo 2": 0,
+        "Objetivo 3": 0,
+        "Objetivo 4": 0,
+        "Objetivo 5": 0,
+        "Objetivo 6": 0,
+        "Objetivo 7": 0,
+        "Objetivo 8": 0,
+        "Objetivo 9": 0,
+        "Objetivo 10": 0,
+        "Total": 0
+      },
+      {
+        "Mês": "2027-01-01",
+        "Livre": 0,
+        "Objetivo 1": 0,
+        "Objetivo 2": 0,
+        "Objetivo 3": 0,
+        "Objetivo 4": 0,
+        "Objetivo 5": 0,
+        "Objetivo 6": 0,
+        "Objetivo 7": 0,
+        "Objetivo 8": 0,
+        "Objetivo 9": 0,
+        "Objetivo 10": 0,
+        "Total": 0
+      },
+      {
+        "Mês": "2027-02-01",
+        "Livre": 0,
+        "Objetivo 1": 0,
+        "Objetivo 2": 0,
+        "Objetivo 3": 0,
+        "Objetivo 4": 0,
+        "Objetivo 5": 0,
+        "Objetivo 6": 0,
+        "Objetivo 7": 0,
+        "Objetivo 8": 0,
+        "Objetivo 9": 0,
+        "Objetivo 10": 0,
+        "Total": 0
+      },
+      {
+        "Mês": "2027-03-01",
+        "Livre": 0,
+        "Objetivo 1": 0,
+        "Objetivo 2": 0,
+        "Objetivo 3": 0,
+        "Objetivo 4": 0,
+        "Objetivo 5": 0,
+        "Objetivo 6": 0,
+        "Objetivo 7": 0,
+        "Objetivo 8": 0,
+        "Objetivo 9": 0,
+        "Objetivo 10": 0,
+        "Total": 0
+      },
+      {
+        "Mês": "2027-04-01",
+        "Livre": 0,
+        "Objetivo 1": 0,
+        "Objetivo 2": 0,
+        "Objetivo 3": 0,
+        "Objetivo 4": 0,
+        "Objetivo 5": 0,
+        "Objetivo 6": 0,
+        "Objetivo 7": 0,
+        "Objetivo 8": 0,
+        "Objetivo 9": 0,
+        "Objetivo 10": 0,
+        "Total": 0
+      },
+      {
+        "Mês": "2027-05-01",
+        "Livre": 0,
+        "Objetivo 1": 0,
+        "Objetivo 2": 0,
+        "Objetivo 3": 0,
+        "Objetivo 4": 0,
+        "Objetivo 5": 0,
+        "Objetivo 6": 0,
+        "Objetivo 7": 0,
+        "Objetivo 8": 0,
+        "Objetivo 9": 0,
+        "Objetivo 10": 0,
+        "Total": 0
+      },
+      {
+        "Mês": "2027-06-01",
+        "Livre": 0,
+        "Objetivo 1": 0,
+        "Objetivo 2": 0,
+        "Objetivo 3": 0,
+        "Objetivo 4": 0,
+        "Objetivo 5": 0,
+        "Objetivo 6": 0,
+        "Objetivo 7": 0,
+        "Objetivo 8": 0,
+        "Objetivo 9": 0,
+        "Objetivo 10": 0,
+        "Total": 0
+      },
+      {
+        "Mês": "2027-07-01",
+        "Livre": 0,
+        "Objetivo 1": 0,
+        "Objetivo 2": 0,
+        "Objetivo 3": 0,
+        "Objetivo 4": 0,
+        "Objetivo 5": 0,
+        "Objetivo 6": 0,
+        "Objetivo 7": 0,
+        "Objetivo 8": 0,
+        "Objetivo 9": 0,
+        "Objetivo 10": 0,
+        "Total": 0
+      },
+      {
+        "Mês": "2027-08-01",
+        "Livre": 0,
+        "Objetivo 1": 0,
+        "Objetivo 2": 0,
+        "Objetivo 3": 0,
+        "Objetivo 4": 0,
+        "Objetivo 5": 0,
+        "Objetivo 6": 0,
+        "Objetivo 7": 0,
+        "Objetivo 8": 0,
+        "Objetivo 9": 0,
+        "Objetivo 10": 0,
+        "Total": 0
+      },
+      {
+        "Mês": "2027-09-01",
+        "Livre": 0,
+        "Objetivo 1": 0,
+        "Objetivo 2": 0,
+        "Objetivo 3": 0,
+        "Objetivo 4": 0,
+        "Objetivo 5": 0,
+        "Objetivo 6": 0,
+        "Objetivo 7": 0,
+        "Objetivo 8": 0,
+        "Objetivo 9": 0,
+        "Objetivo 10": 0,
+        "Total": 0
+      },
+      {
+        "Mês": "2027-10-01",
+        "Livre": 0,
+        "Objetivo 1": 0,
+        "Objetivo 2": 0,
+        "Objetivo 3": 0,
+        "Objetivo 4": 0,
+        "Objetivo 5": 0,
+        "Objetivo 6": 0,
+        "Objetivo 7": 0,
+        "Objetivo 8": 0,
+        "Objetivo 9": 0,
+        "Objetivo 10": 0,
+        "Total": 0
+      },
+      {
+        "Mês": "2027-11-01",
+        "Livre": 0,
+        "Objetivo 1": 0,
+        "Objetivo 2": 0,
+        "Objetivo 3": 0,
+        "Objetivo 4": 0,
+        "Objetivo 5": 0,
+        "Objetivo 6": 0,
+        "Objetivo 7": 0,
+        "Objetivo 8": 0,
+        "Objetivo 9": 0,
+        "Objetivo 10": 0,
+        "Total": 0
+      },
+      {
+        "Mês": "2027-12-01",
+        "Livre": 0,
+        "Objetivo 1": 0,
+        "Objetivo 2": 0,
+        "Objetivo 3": 0,
+        "Objetivo 4": 0,
+        "Objetivo 5": 0,
+        "Objetivo 6": 0,
+        "Objetivo 7": 0,
+        "Objetivo 8": 0,
+        "Objetivo 9": 0,
+        "Objetivo 10": 0,
+        "Total": 0
+      },
+      {
+        "Mês": "2028-01-01",
+        "Livre": 0,
+        "Objetivo 1": 0,
+        "Objetivo 2": 0,
+        "Objetivo 3": 0,
+        "Objetivo 4": 0,
+        "Objetivo 5": 0,
+        "Objetivo 6": 0,
+        "Objetivo 7": 0,
+        "Objetivo 8": 0,
+        "Objetivo 9": 0,
+        "Objetivo 10": 0,
+        "Total": 0
+      },
+      {
+        "Mês": "2028-02-01",
+        "Livre": 0,
+        "Objetivo 1": 0,
+        "Objetivo 2": 0,
+        "Objetivo 3": 0,
+        "Objetivo 4": 0,
+        "Objetivo 5": 0,
+        "Objetivo 6": 0,
+        "Objetivo 7": 0,
+        "Objetivo 8": 0,
+        "Objetivo 9": 0,
+        "Objetivo 10": 0,
+        "Total": 0
+      },
+      {
+        "Mês": "2028-03-01",
+        "Livre": 0,
+        "Objetivo 1": 0,
+        "Objetivo 2": 0,
+        "Objetivo 3": 0,
+        "Objetivo 4": 0,
+        "Objetivo 5": 0,
+        "Objetivo 6": 0,
+        "Objetivo 7": 0,
+        "Objetivo 8": 0,
+        "Objetivo 9": 0,
+        "Objetivo 10": 0,
+        "Total": 0
+      },
+      {
+        "Mês": "2028-04-01",
+        "Livre": 0,
+        "Objetivo 1": 0,
+        "Objetivo 2": 0,
+        "Objetivo 3": 0,
+        "Objetivo 4": 0,
+        "Objetivo 5": 0,
+        "Objetivo 6": 0,
+        "Objetivo 7": 0,
+        "Objetivo 8": 0,
+        "Objetivo 9": 0,
+        "Objetivo 10": 0,
+        "Total": 0
+      },
+      {
+        "Mês": "2028-05-01",
+        "Livre": 0,
+        "Objetivo 1": 0,
+        "Objetivo 2": 0,
+        "Objetivo 3": 0,
+        "Objetivo 4": 0,
+        "Objetivo 5": 0,
+        "Objetivo 6": 0,
+        "Objetivo 7": 0,
+        "Objetivo 8": 0,
+        "Objetivo 9": 0,
+        "Objetivo 10": 0,
+        "Total": 0
+      },
+      {
+        "Mês": "2028-06-01",
+        "Livre": 0,
+        "Objetivo 1": 0,
+        "Objetivo 2": 0,
+        "Objetivo 3": 0,
+        "Objetivo 4": 0,
+        "Objetivo 5": 0,
+        "Objetivo 6": 0,
+        "Objetivo 7": 0,
+        "Objetivo 8": 0,
+        "Objetivo 9": 0,
+        "Objetivo 10": 0,
+        "Total": 0
+      },
+      {
+        "Mês": "2028-07-01",
+        "Livre": 0,
+        "Objetivo 1": 0,
+        "Objetivo 2": 0,
+        "Objetivo 3": 0,
+        "Objetivo 4": 0,
+        "Objetivo 5": 0,
+        "Objetivo 6": 0,
+        "Objetivo 7": 0,
+        "Objetivo 8": 0,
+        "Objetivo 9": 0,
+        "Objetivo 10": 0,
+        "Total": 0
+      },
+      {
+        "Mês": "2028-08-01",
+        "Livre": 0,
+        "Objetivo 1": 0,
+        "Objetivo 2": 0,
+        "Objetivo 3": 0,
+        "Objetivo 4": 0,
+        "Objetivo 5": 0,
+        "Objetivo 6": 0,
+        "Objetivo 7": 0,
+        "Objetivo 8": 0,
+        "Objetivo 9": 0,
+        "Objetivo 10": 0,
+        "Total": 0
+      },
+      {
+        "Mês": "2028-09-01",
+        "Livre": 0,
+        "Objetivo 1": 0,
+        "Objetivo 2": 0,
+        "Objetivo 3": 0,
+        "Objetivo 4": 0,
+        "Objetivo 5": 0,
+        "Objetivo 6": 0,
+        "Objetivo 7": 0,
+        "Objetivo 8": 0,
+        "Objetivo 9": 0,
+        "Objetivo 10": 0,
+        "Total": 0
+      },
+      {
+        "Mês": "2028-10-01",
+        "Livre": 0,
+        "Objetivo 1": 0,
+        "Objetivo 2": 0,
+        "Objetivo 3": 0,
+        "Objetivo 4": 0,
+        "Objetivo 5": 0,
+        "Objetivo 6": 0,
+        "Objetivo 7": 0,
+        "Objetivo 8": 0,
+        "Objetivo 9": 0,
+        "Objetivo 10": 0,
+        "Total": 0
+      }
+    ]
+  },
+  "usage_instructions": [
+    [
+      "Gestão do meu dinheiro"
+    ],
+    [
+      "Como funciona"
+    ],
+    [
+      "1. Configuração: define o mês inicial, quanto tens agora em MB Way e em Casa, e dá nome aos teus objetivos (até 10). Se já tens dinheiro guardado para um objetivo, escreve-o em “Saldo inicial”; o resto fica em “Livre”."
+    ],
+    [
+      "2. Movimentos: regista uma linha por cada ganho, gasto ou mudança de dinheiro. Usa as listas (Tipo, Local, Objetivo) para não errares nos nomes."
+    ],
+    [
+      "3. Resumo Mensal e Objetivos: preenchem-se sozinhos. Mostram, mês a mês, o que ganhaste, gastaste, onde está o dinheiro e quanto há em cada objetivo."
+    ],
+    [
+      "Cores: azul com fundo amarelo = para preencher · preto/cinzento = fórmulas automáticas (não escrevas por cima)."
+    ],
+    [
+      "Que tipo escolher?"
+    ],
+    [
+      "Tipo",
+      "Exemplo",
+      "Data",
+      "Valor (€)",
+      "Local",
+      "Para o local",
+      "Objetivo",
+      "Para o objetivo"
+    ],
+    [
+      "Ganho",
+      "Salário recebido no MB Way",
+      "05/11/2026",
+      900,
+      "MB Way",
+      "Livre (ou vazio)"
+    ],
+    [
+      "Gasto",
+      "Casaco pago com o objetivo Roupa",
+      "12/11/2026",
+      60,
+      "MB Way",
+      "Roupa"
+    ],
+    [
+      "Transferência",
+      "Levantei dinheiro para casa",
+      "10/11/2026",
+      120,
+      "MB Way",
+      "Casa"
+    ],
+    [
+      "Reserva",
+      "Guardar dinheiro livre para o carro",
+      "06/11/2026",
+      300,
+      "Livre (ou vazio)",
+      "Carro"
+    ],
+    [
+      "• O valor escreve-se sempre positivo. O Tipo é que diz se o dinheiro entra, sai ou muda de sítio."
+    ],
+    [
+      "• Ganho/Gasto: “Objetivo” indica a que bolsa pertence o dinheiro. Se deixares vazio, vai para Livre."
+    ],
+    [
+      "• A coluna “Verificação” dos Movimentos avisa a vermelho se faltar algum dado."
+    ],
+    [
+      "• Há espaço para 1000 movimentos e 24 meses. Para mais meses, copia a última linha dos resumos para baixo."
+    ]
+  ],
+  "import_and_update_rules": [
+    "Trata este JSON como fonte de dados da aplicação de gestão financeira.",
+    "Ao importar, carrega todos os registos existentes sem os apagar.",
+    "Não substituas listas ou registos existentes por listas vazias quando um campo estiver ausente.",
+    "Ao adicionar movimentos, mantém os movimentos anteriores e acrescenta apenas os novos.",
+    "Não inventes movimentos, saldos, metas ou categorias.",
+    "Usa datas no formato ISO 8601 (AAAA-MM-DD) e valores numéricos em euros.",
+    "Os resumos mensais e saldos por objetivo são valores exportados; recalcula-os a partir da configuração e dos movimentos quando necessário.",
+    "Mantém os nomes dos tipos de movimento exatamente como definidos na configuração."
+  ]
+}

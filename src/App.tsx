@@ -18,6 +18,7 @@ import { MusicView } from './components/MusicView';
 import { RewindModal } from './components/RewindModal';
 import { ScheduleTaskModal } from './components/ScheduleTaskModal';
 import { SettingsModal } from './components/SettingsModal';
+import { SheetsView } from './components/SheetsView';
 import { Sidebar } from './components/Sidebar';
 import { SprintsView } from './components/SprintsView';
 import { TaskModal } from './components/TaskModal';
@@ -27,9 +28,8 @@ import { TimeGridView } from './components/TimeGridView';
 import { WritingView } from './components/WritingView';
 import { CalendarProvider, useCalendar } from './context/CalendarContext';
 import {
-  WORK_MODE_TABS,
-  HOBBY_MODE_TABS,
   isWorkspaceTabAllowedInMode,
+  normalizeModeTabOrder,
 } from './utils/taskMode';
 import type {
   CalendarCategory,
@@ -99,6 +99,7 @@ function CalendarWorkspace() {
   const [createAlbumSignal, setCreateAlbumSignal] = useState(0);
   const [createPactSignal, setCreatePactSignal] = useState(0);
   const [createWritingSignal, setCreateWritingSignal] = useState(0);
+  const [createSheetSignal, setCreateSheetSignal] = useState(0);
 
   const handleSelectTheme = useCallback(
     (nextTheme: PastelThemeId) => {
@@ -223,11 +224,14 @@ function CalendarWorkspace() {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
 
       const key = e.key.toLowerCase();
-      const modeTabList = appMode === 'hobby' ? HOBBY_MODE_TABS : WORK_MODE_TABS;
+      const modeTabList = normalizeModeTabOrder(
+        appMode,
+        appMode === 'hobby' ? settings.hobbyTabOrder : settings.workTabOrder
+      );
       if (key === '0' || key === 'h') {
         e.preventDefault();
         setWorkspaceMode('dashboard');
-      } else if (/^[1-6]$/.test(key)) {
+      } else if (/^[1-7]$/.test(key)) {
         const targetTab = modeTabList[Number(key) - 1];
         if (targetTab) {
           e.preventDefault();
@@ -248,6 +252,8 @@ function CalendarWorkspace() {
           isWorkspaceTabAllowedInMode('experiments', appMode)
         ) {
           setCreatePactSignal((c) => c + 1);
+        } else if (workspaceMode === 'sheets' && isWorkspaceTabAllowedInMode('sheets', appMode)) {
+          setCreateSheetSignal((c) => c + 1);
         } else {
           openTaskEditor(undefined, { initialMode: appMode });
         }
@@ -296,6 +302,8 @@ function CalendarWorkspace() {
     openNewEvent,
     openTaskEditor,
     navigatePeriod,
+    settings.workTabOrder,
+    settings.hobbyTabOrder,
   ]);
 
   return (
@@ -325,6 +333,8 @@ function CalendarWorkspace() {
             setCreateWritingSignal((c) => c + 1);
           } else if (workspaceMode === 'experiments') {
             setCreatePactSignal((c) => c + 1);
+          } else if (workspaceMode === 'sheets') {
+            setCreateSheetSignal((c) => c + 1);
           } else {
             openTaskEditor();
           }
@@ -490,7 +500,9 @@ function CalendarWorkspace() {
                 })
               }
             />
-            ) : viewMode === 'month' ? (
+          ) : workspaceMode === 'sheets' && appMode === 'work' ? (
+            <SheetsView createSignal={createSheetSignal} />
+          ) : viewMode === 'month' ? (
             <MonthView
               onCreateOnDate={(dateKey) => openNewEvent({ date: dateKey })}
               onSelectEvent={handleSelectEvent}
