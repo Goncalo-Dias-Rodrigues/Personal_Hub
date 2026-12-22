@@ -11,6 +11,61 @@ try {
 let mainWindow = null;
 let serverHandle = null;
 let updaterTimer = null;
+let isClosingWithBackup = false;
+let isQuittingAfterBackup = false;
+let reopenAfterBackup = false;
+
+function restoreWindowVisibility() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (typeof mainWindow.setSkipTaskbar === 'function') {
+    mainWindow.setSkipTaskbar(false);
+  }
+  if (process.platform === 'darwin' && app.dock) {
+    app.dock.show();
+  }
+  if (mainWindow.isMinimized()) {
+    mainWindow.restore();
+  }
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+async function shutdownAllSystems() {
+  if (updaterTimer) {
+    clearInterval(updaterTimer);
+    updaterTimer = null;
+  }
+  if (serverHandle?.server) {
+    await new Promise((resolve) => {
+      let finished = false;
+      const finish = () => {
+        if (finished) return;
+        finished = true;
+        resolve();
+      };
+      const fallbackTimer = setTimeout(finish, 1500);
+      try {
+        if (typeof serverHandle.server.closeAllConnections === 'function') {
+          serverHandle.server.closeAllConnections();
+        }
+        serverHandle.server.close(() => {
+          clearTimeout(fallbackTimer);
+          finish();
+        });
+      } catch {
+        clearTimeout(fallbackTimer);
+        finish();
+      }
+    });
+    serverHandle = null;
+  }
+  isQuittingAfterBackup = true;
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.destroy();
+    mainWindow = null;
+  }
+  app.quit();
+}
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
@@ -140,27 +195,55 @@ async function createDesktopWindow() {
     }
   );
 
-  let isClosingWithBackup = false;
-
   mainWindow.on('close', (event) => {
-    if (isClosingWithBackup) return;
+    if (isQuittingAfterBackup) return;
     event.preventDefault();
-    isClosingWithBackup = true;
+    if (isClosingWithBackup) return;
 
-    const backupTask = serverHandle?.runCloseBackup
-      ? Promise.race([
-          serverHandle.runCloseBackup().catch((err) => {
-            console.warn('Auto-backup on close failed:', err);
-          }),
-          new Promise((resolve) => setTimeout(resolve, 8000)),
-        ])
+    isClosingWithBackup = true;
+    reopenAfterBackup = false;
+
+    // 1. Close interface immediately
+    if (typeof mainWindow.setSkipTaskbar === 'function') {
+      mainWindow.setSkipTaskbar(true);
+    }
+    if (process.platform === 'darwin' && app.dock) {
+      app.dock.hide();
+    }
+    mainWindow.hide();
+
+    // 2. Run close backup in background, then shut down or reopen on error
+    const backupPromise = serverHandle?.runCloseBackup
+      ? serverHandle.runCloseBackup()
       : Promise.resolve();
 
-    backupTask.finally(() => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.close();
-      }
-    });
+    backupPromise
+      .then(async () => {
+        if (reopenAfterBackup) {
+          isClosingWithBackup = false;
+          reopenAfterBackup = false;
+          restoreWindowVisibility();
+          return;
+        }
+        await shutdownAllSystems();
+      })
+      .catch(async (err) => {
+        isClosingWithBackup = false;
+        reopenAfterBackup = false;
+        restoreWindowVisibility();
+        const detail = err instanceof Error ? err.message : String(err);
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          await dialog
+            .showMessageBox(mainWindow, {
+              type: 'error',
+              title: 'Backup Failed',
+              message: 'Tempo reopened because the automatic backup on close failed.',
+              detail,
+              buttons: ['OK'],
+            })
+            .catch(() => {});
+        }
+      });
   });
 
   mainWindow.on('maximize', () => {
@@ -219,9 +302,17 @@ ipcMain.handle('update:restart-and-install', () => {
 });
 
 app.on('second-instance', () => {
-  if (mainWindow) {
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.focus();
+  if (isClosingWithBackup) {
+    reopenAfterBackup = true;
+    return;
+  }
+  restoreWindowVisibility();
+});
+
+app.on('before-quit', (event) => {
+  if (mainWindow && !mainWindow.isDestroyed() && !isQuittingAfterBackup) {
+    event.preventDefault();
+    mainWindow.close();
   }
 });
 
@@ -236,10 +327,19 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => {
-  if (serverHandle?.server) {
-    serverHandle.server.close();
+  if (isClosingWithBackup && !isQuittingAfterBackup) {
+    return;
   }
-  if (process.platform !== 'darwin') {
+  if (serverHandle?.server) {
+    try {
+      serverHandle.server.closeAllConnections?.();
+      serverHandle.server.close();
+    } catch {
+      // ignore close errors
+    }
+    serverHandle = null;
+  }
+  if (process.platform !== 'darwin' || isQuittingAfterBackup) {
     app.quit();
   }
 });

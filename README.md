@@ -44,7 +44,8 @@ A dynamic personal finance workbook built to expand automatically over time inst
 
 - **Dynamic Timeline, Accounts & Savings Goals**: Months automatically extend from your configured start month through the current month and any future-dated entries. Add, rename, or archive accounts (`MB Way`, `Cash`, bank accounts, etc.) and savings goals (`Free` plus custom targets) at any time.
 - **Four Movement Types & Inline Editing**: Track `Income`, `Expense`, `Transfer` (between accounts), and `Reserve` (allocating funds between `Free` and savings goals) with real-time validation and reconciliation checks.
-- **Monthly Recurring Rules**: Define salaries, rent, subscriptions, or automatic goal transfers once and materialize due monthly occurrences as new months arrive.
+- **Income Percentage Splits (`Split by %`)**: On both one-off **Income** movements and **Monthly Recurring Rules**, split amounts across multiple savings goals (including `Free`) by percentage with live EUR previews and exact cent-remainder rounding. Includes **Equal Split**, **100% Free** reset, and an **Auto-assign remainder to Free** toggle—propagating cleanly through balances, goal progress, filters, and `.xlsx` / `.csv` / `.json` exports.
+- **Monthly Recurring Rules**: Define salaries, rent, subscriptions, or automatic goal transfers (with optional percentage goal splits) once and materialize due monthly occurrences as new months arrive.
 - **Charts, Progress & Proactive Alerts**: Inspect SVG monthly cashflow and account-balance trajectory charts, goal progress bars, and automated alerts for negative balances, low-balance thresholds, over-allocated reserves, reached goals, and pending recurring items.
 - **Google Sheets Import & Export**: Import pre-filled Google Sheets workbooks (`.xlsx`), `.csv`, pasted TSV tables, or structured `.json` templates (recognizing both Portuguese and English columns/types) with preview, duplicate detection, `Merge` or `Replace` modes, and multi-tab `.xlsx`, `.csv`, or `.json` export.
 
@@ -59,15 +60,15 @@ A distraction-free editor tailored for stories, drafts, and outlines, styled lik
   - **Outline & Notes**: Scene outline beats, scratchpad notes, chapter arc summary, linked Story Bible cards, and a collapsible Full Project Outline.
   - **Story Bible**: Searchable **Character**, **Setting / Location**, **Worldbuilding / Lore**, and **Plot Thread** cards linkable directly to scenes.
   - **Draft Snapshots**: Save manual or automatic revision checkpoints, inspect them with a **Formatted Preview** or **Paragraph Diff**, and restore any snapshot in one click (automatically creating a safety snapshot of your current draft first).
-- **Goals, Scheduling & Export**: Live word count, reading time (`~225 wpm`), daily word goals, manuscript targets, one-click Calendar writing-session scheduling, lossless storage in `./data/writing-store.json`, and single-file or full-project folder export to `.html` (Word-compatible), `.md`, or `.txt`.
+- **Goals, Scheduling & Export**: Live word count, reading time (`~225 wpm`), daily word goals, manuscript targets, one-click Calendar writing-session scheduling, lossless storage in `./data/writing-store.json`, and single-file or full-project folder sync (**Chapters + Manuscript + Outline & Story Bible**) in `.html` (Word-compatible), `.md`, or `.txt`.
 
 ### 3. Obsidian Music Vault Manager *(Hobby Mode → Tab `4`)*
 A visual album library built directly on top of a plain-text Obsidian Music folder.
 
 - **Direct Atomic Markdown Sync**: Reads and writes `Artists.md`, `Albums.md`, `Artists/*.md`, and `Albums/*.md` (plus backward-compatible legacy vault detection) with an editable vault path and atomic writes.
 - **Auto-Linking**: Adding or editing an album automatically updates `Albums.md` and creates or updates the matching artist note and `Artists.md` index (`### Listened` / `### To Listen`).
-- **Release Dates, Decimal Ratings & Starred Tracks**: Preserves release dates (`DD/MM/YYYY`, `MM/YYYY`, or `YYYY`), saves `0–10` decimal scores (`Rating: 8.5/10`), and lets you star favorite tracks (`★`) inside `Liked Songs`.
-- **Album Covers & Rankings**: Drag-and-drop or upload cover images (`PNG`, `JPG`, `WEBP`, `GIF` up to 6 MB) stored locally, sort rankings by rating, release date, starred tracks, or title, and schedule listening sessions straight to Calendar or Tasks.
+- **Release Dates, Decimal Ratings & Starred Tracks**: Preserves release dates (`DD/MM/YYYY`, `MM/YYYY`, or `YYYY`), saves color-coded `0–10` decimal scores (`Rating: 8.5/10`), supports **bulk-pasting** tracks into `Liked Songs`, and lets you star favorite tracks (`★`).
+- **Album Covers & Rankings**: Drag-and-drop or upload cover images (`PNG`, `JPG`, `WEBP`, `GIF` up to 6 MB) stored locally, sort rankings by rating, release date, starred tracks, liked tracks, title, or artist, and schedule listening sessions straight to Calendar or Tasks.
 
 ### 4. Tiny Experiments Lab & 100-State Tiny City *(Working Mode → Tab `6` + Sidebar)*
 Inspired by Anne-Laure Le Cunff's *Tiny Experiments* methodology—designed around curiosity loops rather than streak pressure.
@@ -80,15 +81,18 @@ Inspired by Anne-Laure Le Cunff's *Tiny Experiments* methodology—designed arou
 
 ### 5. Calendar, Tasks, Board, Sprints & Rewind
 - **Focused Daytime Calendar (`07:00–24:00`)**: Switch between **Day**, **Week**, and **Month** (`D` / `W` / `M`), jump to Today (`T`), expand early hours via the **`07–24h` / `00–24h`** gutter toggle, drag across slots to create events, drag edges to resize, and edit recurring series (`This occurrence only` vs. `Entire series`).
+- **Calendar ↔ Tasks & Kanban Automation**: Optionally auto-create individual linked tasks for each upcoming occurrence of a recurring event (scaled by frequency—daily, weekdays, weekly, biweekly, monthly, quarterly, yearly), link or create tasks directly from a specific occurrence, and automatically move incomplete **due-today** tasks into your Kanban board's **In Progress** column.
 - **Work / Hobby Task Super-Tag**: Every task carries an explicit **Work** or **Hobby** mode tag separate from normal categories, keeping Calendar due-task overlays and Dashboards scoped per mode.
 - **Kanban Board & Sprints *(Working Mode)***: Customizable drag-and-drop columns, sprint points, active cycle tracking, and automatic rollover for incomplete items.
 - **December Rewind**: Unlocks interactive year-in-review slide decks for **Tempo Rewind** (calendar, tasks, sprints, experiments) and **Music Rewind** (top albums, rating spread, release eras, starred tracks) in December—or anytime via **Settings**.
 
-### 6. Themes, Custom Navigation, Backups & Desktop App
+### 6. Themes, Custom Navigation, Backups, Auto-Updates & Desktop App
 - **Independent Work & Hobby Themes**: Choose separate pastel dark palettes for Working Mode and Hobby Mode from 6 built-in themes (**Pastel Dark Blue**, **Pastel Dark Lavender**, **Pastel Dark Sage**, **Pastel Dark Rose**, **Pastel Dark Peach**, and **Pastel Dark Mist**).
 - **Customizable Tab Order & Adaptive Header**: Reorder workspace tabs independently for Work Mode and Hobby Mode in **Settings** (with **Dashboard** fixed first and number shortcuts updating to match). When the window narrows so the tab bar reaches the right-hand actions, **Rewind** and **New** automatically collapse to compact icons.
-- **Automatic & On-Demand Backups**: **Auto-Backup on App Close** (enabled by default) and **Back Up Everything Now** store timestamped snapshots (retaining the latest 30) covering `calendar.json`, `writing.json` (projects, chapters, scenes, outlines, Story Bible, snapshots), `sheets.json` (accounts, goals, movements, recurring rules), `settings.json` (themes, preferences, custom tab orders), Obsidian Music `.md` files, and uploaded album covers.
+- **Automatic & On-Demand Backups**: **Auto-Backup on App Close** (enabled by default) and **Back Up Everything Now** store timestamped snapshots (retaining the latest 30) with manifest counts covering `calendar.json`, `writing.json` (projects, chapters, scenes, outlines, Story Bible, snapshots, and word counts), `sheets.json` (accounts, goals, movements, recurring rules, and percentage splits), `settings.json` (themes, preferences, custom tab orders), Obsidian Music `.md` files, and uploaded album covers.
+- **Instant-Hide Close & Safe Background Backup**: Closing the desktop window hides the UI and taskbar icon immediately while finishing the backup in the background. Relaunching Tempo during a backup smoothly cancels shutdown and reopens your window, and any backup failure reopens Tempo with the exact error instead of losing a snapshot.
 - **Portable Restore & `.ics` Export**: Pick a custom backup folder, restore snapshots via `Replace` or `Merge`, export/import a single portable `.json` full archive, or export `.ics` calendars.
+- **Automatic Desktop Updates (GitHub Releases)**: Packaged Electron builds silently check GitHub Releases for new versions in the background, download updates automatically, and show an **`Update vX.Y.Z ready · Restart`** button in the custom titlebar (or install on quit). Powered by an automated Windows CI release workflow (`.github/workflows/release.yml`) that versions, builds the NSIS installer, and publishes `latest.yml` + blockmap files.
 - **Frameless Electron Window**: Opens maximized in a clean dark desktop window with custom window controls, single-instance lock, and custom branding (`npm run icons:generate`) while keeping local `userData`.
 
 ---
@@ -97,7 +101,7 @@ Inspired by Anne-Laure Le Cunff's *Tiny Experiments* methodology—designed arou
 
 - **Frontend**: React 19, TypeScript, Tailwind CSS v4, Motion, Lucide Icons, TipTap (Rich Text / ProseMirror)
 - **Backend & Storage**: Local Node.js + Express API (`server.ts`), atomic filesystem JSON + Markdown + image storage, `exceljs`, `sanitize-html`
-- **Desktop Packaging**: Electron (`electron/main.cjs`), `electron-builder`
+- **Desktop Packaging & Updates**: Electron (`electron/main.cjs`), `electron-builder`, `electron-updater` (GitHub Releases)
 
 ---
 

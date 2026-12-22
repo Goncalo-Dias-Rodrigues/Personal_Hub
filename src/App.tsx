@@ -4,46 +4,109 @@
  */
 
 import { RotateCcw, X } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { CategoryModal } from './components/CategoryModal';
-import { DashboardView } from './components/DashboardView';
-import { DataBackupModal } from './components/DataBackupModal';
-import { EventModal } from './components/EventModal';
-import type { EventModalState } from './components/EventModal';
-import { ExperimentsView } from './components/ExperimentsView';
-import { HeaderBar } from './components/HeaderBar';
-import { KanbanBoardView } from './components/KanbanBoardView';
-import { MonthView } from './components/MonthView';
-import { MusicView } from './components/MusicView';
-import { RewindModal } from './components/RewindModal';
-import { ScheduleTaskModal } from './components/ScheduleTaskModal';
-import { SettingsModal } from './components/SettingsModal';
-import { SheetsView } from './components/SheetsView';
-import { Sidebar } from './components/Sidebar';
-import { SprintsView } from './components/SprintsView';
-import { TaskModal } from './components/TaskModal';
-import type { TaskModalState } from './components/TaskModal';
-import { TasksView } from './components/TasksView';
-import { TimeGridView } from './components/TimeGridView';
-import { WritingView } from './components/WritingView';
-import { CalendarProvider, useCalendar } from './context/CalendarContext';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { CalendarProvider, useCalendar } from './context/CalendarContext.tsx';
+import type { EventModalState } from './modules/calendar/EventModal.tsx';
+import { DashboardView } from './modules/dashboard/DashboardView.tsx';
 import {
-  isWorkspaceTabAllowedInMode,
-  normalizeModeTabOrder,
-} from './utils/taskMode';
+  getDefaultRewindYear,
+  type RewindKind,
+  type RewindYearSelection,
+} from './modules/dashboard/rewindStats.ts';
+import type { TaskModalState } from './modules/tasks/TaskModal.tsx';
 import type {
   CalendarCategory,
   RecurrenceFrequency,
   TaskItem,
   TaskModeTag,
-} from './types/calendar';
-import { getTodayKey } from './utils/dateUtils';
+} from './shared/types/index.ts';
 import {
-  getDefaultRewindYear,
-  type RewindKind,
-  type RewindYearSelection,
-} from './utils/rewindStats';
-import type { PastelThemeId } from './utils/themes';
+  getTodayKey,
+  isWorkspaceTabAllowedInMode,
+  normalizeModeTabOrder,
+  type PastelThemeId,
+} from './shared/utils/index.ts';
+import { HeaderBar, Sidebar } from './shell/index.ts';
+
+const TimeGridView = lazy(() =>
+  import('./modules/calendar/TimeGridView.tsx').then((m) => ({ default: m.TimeGridView }))
+);
+const MonthView = lazy(() =>
+  import('./modules/calendar/MonthView.tsx').then((m) => ({ default: m.MonthView }))
+);
+const TasksView = lazy(() =>
+  import('./modules/tasks/TasksView.tsx').then((m) => ({ default: m.TasksView }))
+);
+const KanbanBoardView = lazy(() =>
+  import('./modules/tasks/KanbanBoardView.tsx').then((m) => ({
+    default: m.KanbanBoardView,
+  }))
+);
+const SprintsView = lazy(() =>
+  import('./modules/tasks/SprintsView.tsx').then((m) => ({ default: m.SprintsView }))
+);
+const ExperimentsView = lazy(() =>
+  import('./modules/experiments/ExperimentsView.tsx').then((m) => ({
+    default: m.ExperimentsView,
+  }))
+);
+const MusicView = lazy(() =>
+  import('./modules/music/MusicView.tsx').then((m) => ({ default: m.MusicView }))
+);
+const WritingView = lazy(() =>
+  import('./modules/writing/WritingView.tsx').then((m) => ({ default: m.WritingView }))
+);
+const SheetsView = lazy(() =>
+  import('./modules/sheets/SheetsView.tsx').then((m) => ({ default: m.SheetsView }))
+);
+
+const EventModal = lazy(() =>
+  import('./modules/calendar/EventModal.tsx').then((m) => ({ default: m.EventModal }))
+);
+const TaskModal = lazy(() =>
+  import('./modules/tasks/TaskModal.tsx').then((m) => ({ default: m.TaskModal }))
+);
+const ScheduleTaskModal = lazy(() =>
+  import('./modules/calendar/ScheduleTaskModal.tsx').then((m) => ({
+    default: m.ScheduleTaskModal,
+  }))
+);
+const CategoryModal = lazy(() =>
+  import('./modules/calendar/CategoryModal.tsx').then((m) => ({
+    default: m.CategoryModal,
+  }))
+);
+const SettingsModal = lazy(() =>
+  import('./modules/settings/SettingsModal.tsx').then((m) => ({
+    default: m.SettingsModal,
+  }))
+);
+const DataBackupModal = lazy(() =>
+  import('./modules/settings/DataBackupModal.tsx').then((m) => ({
+    default: m.DataBackupModal,
+  }))
+);
+const RewindModal = lazy(() =>
+  import('./modules/dashboard/RewindModal.tsx').then((m) => ({
+    default: m.RewindModal,
+  }))
+);
+
+function WorkspaceViewSkeleton() {
+  return (
+    <div className="h-full p-6 space-y-4">
+      <div className="h-10 rounded-lg bg-[#111827] animate-pulse" />
+      <div className="grid grid-cols-4 gap-3 h-[calc(100%-3.5rem)]">
+        {Array.from({ length: 4 }, (_, i) => (
+          <div
+            key={i}
+            className="rounded-lg bg-[#111827]/70 border border-white/[0.05] animate-pulse"
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
 
 function CalendarWorkspace() {
   const {
@@ -417,104 +480,108 @@ function CalendarWorkspace() {
               onOpenTaskModal={(t) => openTaskEditor(t)}
               onScheduleTask={(t) => setSchedulingTask(t)}
             />
-          ) : workspaceMode === 'tasks' ? (
-            <TasksView
-              onOpenTaskModal={(t) =>
-                openTaskEditor(t, { initialMode: appMode })
-              }
-              onScheduleTask={(t) => setSchedulingTask(t)}
-            />
-          ) : workspaceMode === 'board' && appMode === 'work' ? (
-            <KanbanBoardView
-              onOpenTaskModal={(t, colId) =>
-                openTaskEditor(t, { columnId: colId, initialMode: 'work' })
-              }
-              onScheduleTask={(t) => setSchedulingTask(t)}
-            />
-          ) : workspaceMode === 'sprints' && appMode === 'work' ? (
-            <SprintsView
-              onOpenTaskModal={(t, sprintId) =>
-                openTaskEditor(t, { sprintId, initialMode: 'work' })
-              }
-              onScheduleTask={(t) => setSchedulingTask(t)}
-            />
-          ) : workspaceMode === 'music' && appMode === 'hobby' ? (
-            <MusicView
-              createAlbumSignal={createAlbumSignal}
-              onScheduleListen={(preset) =>
-                openNewEvent({
-                  date: anchorDate,
-                  startMinutes: 1080,
-                  endMinutes: 1140,
-                  title: preset.title,
-                  description: preset.description,
-                })
-              }
-              onCreateListenTask={(preset) =>
-                openTaskEditor(undefined, {
-                  title: preset.title,
-                  description: preset.description,
-                  labels: preset.labels,
-                  initialMode: 'hobby',
-                })
-              }
-            />
-          ) : workspaceMode === 'writing' && appMode === 'hobby' ? (
-            <WritingView
-              createProjectSignal={createWritingSignal}
-              onScheduleWritingSession={(preset) =>
-                openNewEvent({
-                  date: anchorDate,
-                  startMinutes: 1140,
-                  endMinutes: 1200,
-                  title: preset.title,
-                  description: preset.description,
-                })
-              }
-            />
-          ) : workspaceMode === 'experiments' && appMode === 'work' ? (
-            <ExperimentsView
-              createPactSignal={createPactSignal}
-              onSchedulePact={(pact) =>
-                openNewEvent({
-                  date: pact.startDate || anchorDate,
-                  startMinutes: 540,
-                  endMinutes: 570,
-                  title: pact.statement,
-                  description: [pact.purposefulWhy, pact.hypothesis]
-                    .filter(Boolean)
-                    .join('\n'),
-                  linkedPactId: pact.id,
-                  recurrenceFrequency: pact.frequency,
-                })
-              }
-              onCreatePactTask={(pact) =>
-                openTaskEditor(undefined, {
-                  title: pact.statement,
-                  description: [pact.purposefulWhy, pact.hypothesis]
-                    .filter(Boolean)
-                    .join('\n'),
-                  labels: ['tiny-experiment', pact.kairosMode],
-                  linkedPactId: pact.id,
-                  initialMode: 'work',
-                })
-              }
-            />
-          ) : workspaceMode === 'sheets' && appMode === 'work' ? (
-            <SheetsView createSignal={createSheetSignal} />
-          ) : viewMode === 'month' ? (
-            <MonthView
-              onCreateOnDate={(dateKey) => openNewEvent({ date: dateKey })}
-              onSelectEvent={handleSelectEvent}
-              onSelectTask={(t) => openTaskEditor(t)}
-            />
           ) : (
-            <TimeGridView
-              mode={viewMode}
-              onCreateRange={(preset) => openNewEvent(preset)}
-              onSelectEvent={handleSelectEvent}
-              onSelectTask={(t) => openTaskEditor(t)}
-            />
+            <Suspense fallback={<WorkspaceViewSkeleton />}>
+              {workspaceMode === 'tasks' ? (
+                <TasksView
+                  onOpenTaskModal={(t) =>
+                    openTaskEditor(t, { initialMode: appMode })
+                  }
+                  onScheduleTask={(t) => setSchedulingTask(t)}
+                />
+              ) : workspaceMode === 'board' && appMode === 'work' ? (
+                <KanbanBoardView
+                  onOpenTaskModal={(t, colId) =>
+                    openTaskEditor(t, { columnId: colId, initialMode: 'work' })
+                  }
+                  onScheduleTask={(t) => setSchedulingTask(t)}
+                />
+              ) : workspaceMode === 'sprints' && appMode === 'work' ? (
+                <SprintsView
+                  onOpenTaskModal={(t, sprintId) =>
+                    openTaskEditor(t, { sprintId, initialMode: 'work' })
+                  }
+                  onScheduleTask={(t) => setSchedulingTask(t)}
+                />
+              ) : workspaceMode === 'music' && appMode === 'hobby' ? (
+                <MusicView
+                  createAlbumSignal={createAlbumSignal}
+                  onScheduleListen={(preset) =>
+                    openNewEvent({
+                      date: anchorDate,
+                      startMinutes: 1080,
+                      endMinutes: 1140,
+                      title: preset.title,
+                      description: preset.description,
+                    })
+                  }
+                  onCreateListenTask={(preset) =>
+                    openTaskEditor(undefined, {
+                      title: preset.title,
+                      description: preset.description,
+                      labels: preset.labels,
+                      initialMode: 'hobby',
+                    })
+                  }
+                />
+              ) : workspaceMode === 'writing' && appMode === 'hobby' ? (
+                <WritingView
+                  createProjectSignal={createWritingSignal}
+                  onScheduleWritingSession={(preset) =>
+                    openNewEvent({
+                      date: anchorDate,
+                      startMinutes: 1140,
+                      endMinutes: 1200,
+                      title: preset.title,
+                      description: preset.description,
+                    })
+                  }
+                />
+              ) : workspaceMode === 'experiments' && appMode === 'work' ? (
+                <ExperimentsView
+                  createPactSignal={createPactSignal}
+                  onSchedulePact={(pact) =>
+                    openNewEvent({
+                      date: pact.startDate || anchorDate,
+                      startMinutes: 540,
+                      endMinutes: 570,
+                      title: pact.statement,
+                      description: [pact.purposefulWhy, pact.hypothesis]
+                        .filter(Boolean)
+                        .join('\n'),
+                      linkedPactId: pact.id,
+                      recurrenceFrequency: pact.frequency,
+                    })
+                  }
+                  onCreatePactTask={(pact) =>
+                    openTaskEditor(undefined, {
+                      title: pact.statement,
+                      description: [pact.purposefulWhy, pact.hypothesis]
+                        .filter(Boolean)
+                        .join('\n'),
+                      labels: ['tiny-experiment', pact.kairosMode],
+                      linkedPactId: pact.id,
+                      initialMode: 'work',
+                    })
+                  }
+                />
+              ) : workspaceMode === 'sheets' && appMode === 'work' ? (
+                <SheetsView createSignal={createSheetSignal} />
+              ) : viewMode === 'month' ? (
+                <MonthView
+                  onCreateOnDate={(dateKey) => openNewEvent({ date: dateKey })}
+                  onSelectEvent={handleSelectEvent}
+                  onSelectTask={(t) => openTaskEditor(t)}
+                />
+              ) : (
+                <TimeGridView
+                  mode={viewMode}
+                  onCreateRange={(preset) => openNewEvent(preset)}
+                  onSelectEvent={handleSelectEvent}
+                  onSelectTask={(t) => openTaskEditor(t)}
+                />
+              )}
+            </Suspense>
           )}
         </main>
       </div>
@@ -553,59 +620,75 @@ function CalendarWorkspace() {
         </div>
       )}
 
-      <EventModal
-        state={eventModal}
-        onClose={() => setEventModal(null)}
-        onOpenLinkedTask={(t) => openTaskEditor(t)}
-      />
-      <TaskModal
-        state={taskModal}
-        onClose={() => setTaskModal(null)}
-        onRequestSchedule={(t) => setSchedulingTask(t)}
-      />
-      <ScheduleTaskModal
-        task={schedulingTask}
-        defaultDate={anchorDate}
-        onClose={() => setSchedulingTask(null)}
-      />
-      <CategoryModal
-        open={categoryModal.open}
-        editingCategory={categoryModal.editing}
-        onClose={() => setCategoryModal({ open: false })}
-      />
-      <SettingsModal
-        open={settingsOpen}
-        themeId={settings.themeId}
-        onSelectTheme={handleSelectTheme}
-        hobbyThemeId={settings.hobbyThemeId}
-        onSelectHobbyTheme={handleSelectHobbyTheme}
-        sidebarDefaultOpen={settings.sidebarDefaultOpen}
-        onToggleSidebarDefault={handleToggleSidebarDefault}
-        onOpenBackup={() => setBackupOpen(true)}
-        onOpenRewind={(kind, year) =>
-          setRewindModal({
-            open: true,
-            kind,
-            year: year ?? getDefaultRewindYear(),
-          })
-        }
-        onClose={() => setSettingsOpen(false)}
-      />
-      <DataBackupModal open={backupOpen} onClose={() => setBackupOpen(false)} />
-      <RewindModal
-        open={rewindModal.open}
-        kind={rewindModal.kind}
-        year={rewindModal.year}
-        onChangeKind={(kind) =>
-          setRewindModal((prev) => ({ ...prev, kind }))
-        }
-        onChangeYear={(year) =>
-          setRewindModal((prev) => ({ ...prev, year }))
-        }
-        onClose={() =>
-          setRewindModal((prev) => ({ ...prev, open: false }))
-        }
-      />
+      <Suspense fallback={null}>
+        {eventModal && (
+          <EventModal
+            state={eventModal}
+            onClose={() => setEventModal(null)}
+            onOpenLinkedTask={(t) => openTaskEditor(t)}
+          />
+        )}
+        {taskModal && (
+          <TaskModal
+            state={taskModal}
+            onClose={() => setTaskModal(null)}
+            onRequestSchedule={(t) => setSchedulingTask(t)}
+          />
+        )}
+        {schedulingTask && (
+          <ScheduleTaskModal
+            task={schedulingTask}
+            defaultDate={anchorDate}
+            onClose={() => setSchedulingTask(null)}
+          />
+        )}
+        {categoryModal.open && (
+          <CategoryModal
+            open={categoryModal.open}
+            editingCategory={categoryModal.editing}
+            onClose={() => setCategoryModal({ open: false })}
+          />
+        )}
+        {settingsOpen && (
+          <SettingsModal
+            open={settingsOpen}
+            themeId={settings.themeId}
+            onSelectTheme={handleSelectTheme}
+            hobbyThemeId={settings.hobbyThemeId}
+            onSelectHobbyTheme={handleSelectHobbyTheme}
+            sidebarDefaultOpen={settings.sidebarDefaultOpen}
+            onToggleSidebarDefault={handleToggleSidebarDefault}
+            onOpenBackup={() => setBackupOpen(true)}
+            onOpenRewind={(kind, year) =>
+              setRewindModal({
+                open: true,
+                kind,
+                year: year ?? getDefaultRewindYear(),
+              })
+            }
+            onClose={() => setSettingsOpen(false)}
+          />
+        )}
+        {backupOpen && (
+          <DataBackupModal open={backupOpen} onClose={() => setBackupOpen(false)} />
+        )}
+        {rewindModal.open && (
+          <RewindModal
+            open={rewindModal.open}
+            kind={rewindModal.kind}
+            year={rewindModal.year}
+            onChangeKind={(kind) =>
+              setRewindModal((prev) => ({ ...prev, kind }))
+            }
+            onChangeYear={(year) =>
+              setRewindModal((prev) => ({ ...prev, year }))
+            }
+            onClose={() =>
+              setRewindModal((prev) => ({ ...prev, open: false }))
+            }
+          />
+        )}
+      </Suspense>
     </div>
   );
 }

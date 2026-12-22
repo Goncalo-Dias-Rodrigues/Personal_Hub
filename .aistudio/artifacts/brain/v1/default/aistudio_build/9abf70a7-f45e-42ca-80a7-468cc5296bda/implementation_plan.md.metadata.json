@@ -1,0 +1,6 @@
+{
+  "summary": "Revised implementation plan for Tempo's Rhythm & Energy Planner to explicitly enforce conflict-free calendar gap detection (including recurring events), non-overlapping time-slot suggestions, and an optional Create calendar time-blocks toggle with atomic undo.",
+  "updatedAt": "2026-12-18T21:29:20.937419453Z",
+  "requestFeedback": true,
+  "userFacing": true
+}
