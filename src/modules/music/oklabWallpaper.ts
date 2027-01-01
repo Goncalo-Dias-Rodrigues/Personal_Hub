@@ -10,8 +10,6 @@ export interface WallpaperConfig {
   maxPerWallpaper: number;
   margin: number;
   backgroundColor: string;
-  targetL: number;
-  targetChroma: number;
 }
 
 export const DEFAULT_WALLPAPER_CONFIG: WallpaperConfig = {
@@ -20,8 +18,6 @@ export const DEFAULT_WALLPAPER_CONFIG: WallpaperConfig = {
   maxPerWallpaper: 144,
   margin: 6,
   backgroundColor: '#000000',
-  targetL: 0.72,
-  targetChroma: 0.2,
 };
 
 export interface SkippedAlbumInfo {
@@ -51,7 +47,7 @@ export interface GeneratedWallpaper {
   dataUrl: string;
   fileName: string;
   placements: WallpaperPlacement[];
-  rowTargetsHex: string[];
+  targetGridHex: string[];
   width: number;
   height: number;
 }
@@ -123,7 +119,7 @@ export function oklabToHex(L: number, a: number, b: number): string {
   return `#${toHex(r)}${toHex(g)}${toHex(bl)}`;
 }
 
-// ===== GRID & TARGET COLOR ROW GENERATION (MODE 8) =====
+// ===== GRID & RADIAL TARGET COLOR GENERATION (MODE 7) =====
 
 export function calculateGrid(n: number, width: number, height: number): { cols: number; rows: number } {
   if (n <= 0) return { cols: 0, rows: 0 };
@@ -133,30 +129,63 @@ export function calculateGrid(n: number, width: number, height: number): { cols:
   return { cols, rows };
 }
 
-export function buildMode8RowTargets(
+export function buildMode7RadialTargets(
   cols: number,
-  rows: number,
-  targetL = DEFAULT_WALLPAPER_CONFIG.targetL,
-  targetChroma = DEFAULT_WALLPAPER_CONFIG.targetChroma
-): { slotTargets: OklabTriple[]; rowTargetsHex: string[] } {
+  rows: number
+): { slotTargets: OklabTriple[]; targetGridHex: string[] } {
   const numSlots = cols * rows;
   const slotTargets: OklabTriple[] = new Array(numSlots);
-  const rowTargetsHex: string[] = new Array(rows);
+  const targetGridHex: string[] = new Array(numSlots);
 
-  for (let r = 0; r < rows; r++) {
-    const hue = (r + 0.5) / rows;
+  const centerCol = (cols - 1) / 2;
+  const centerRow = (rows - 1) / 2;
+  const maxDist = Math.sqrt(centerCol * centerCol + centerRow * centerRow);
+
+  const WHITE_ZONE = 0.18;
+  const COLOR_ZONE = 0.55;
+  const BASE_MAX_CHROMA = 0.22;
+
+  for (let i = 0; i < numSlots; i++) {
+    const r = Math.floor(i / cols);
+    const c = i % cols;
+
+    const dx = c - centerCol;
+    const dy = r - centerRow;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    const normDist = maxDist !== 0 ? dist / maxDist : 0;
+
+    const angle = Math.atan2(dy, dx);
+    const hue = (angle + Math.PI) / (2 * Math.PI);
     const hRad = hue * 2 * Math.PI;
-    const aVal = targetChroma * Math.cos(hRad);
-    const bVal = targetChroma * Math.sin(hRad);
-    const triple: OklabTriple = [targetL, aVal, bVal];
-    rowTargetsHex[r] = oklabToHex(targetL, aVal, bVal);
 
-    for (let c = 0; c < cols; c++) {
-      slotTargets[r * cols + c] = triple;
+    let L: number;
+    let chroma: number;
+
+    if (normDist <= WHITE_ZONE) {
+      const t = normDist / WHITE_ZONE;
+      const tSmooth = Math.pow(t, 0.6);
+      L = 1.0 - 0.15 * tSmooth;
+      chroma = BASE_MAX_CHROMA * tSmooth;
+    } else if (normDist <= COLOR_ZONE) {
+      const t = (normDist - WHITE_ZONE) / (COLOR_ZONE - WHITE_ZONE);
+      const tSmooth = Math.pow(t, 0.8);
+      L = 0.85 - 0.30 * tSmooth;
+      chroma = BASE_MAX_CHROMA * (1.0 - 0.25 * tSmooth);
+    } else {
+      const t = (normDist - COLOR_ZONE) / (1.0 - COLOR_ZONE);
+      const tSmooth = Math.pow(t, 1.0);
+      L = 0.55 * (1.0 - tSmooth);
+      const outerMaxChroma = BASE_MAX_CHROMA * (1.0 - 0.25);
+      chroma = outerMaxChroma * (1.0 - tSmooth);
     }
+
+    const aVal = chroma * Math.cos(hRad);
+    const bVal = chroma * Math.sin(hRad);
+    slotTargets[i] = [L, aVal, bVal];
+    targetGridHex[i] = oklabToHex(L, aVal, bVal);
   }
 
-  return { slotTargets, rowTargetsHex };
+  return { slotTargets, targetGridHex };
 }
 
 // ===== OPTIMAL ASSIGNMENT (Exact Rectangular Hungarian / Kuhn-Munkres) =====
@@ -519,14 +548,9 @@ export async function generateOklabRowWallpapers({
 
     const { cols, rows } = calculateGrid(n, config.canvasWidth, config.canvasHeight);
     const numSlots = cols * rows;
-    const { slotTargets, rowTargetsHex } = buildMode8RowTargets(
-      cols,
-      rows,
-      config.targetL,
-      config.targetChroma
-    );
+    const { slotTargets, targetGridHex } = buildMode7RadialTargets(cols, rows);
 
-    // Match the Python script Mode 8: assign all n images to the first n slots
+    // Match the Python script Mode 7: assign all n images to the first n slots
     const nAssign = Math.min(n, numSlots);
     const targetsUsed = slotTargets.slice(0, nAssign);
 
@@ -625,7 +649,7 @@ export async function generateOklabRowWallpapers({
       dataUrl: canvas.toDataURL('image/png'),
       fileName,
       placements,
-      rowTargetsHex,
+      targetGridHex,
       width: config.canvasWidth,
       height: config.canvasHeight,
     });

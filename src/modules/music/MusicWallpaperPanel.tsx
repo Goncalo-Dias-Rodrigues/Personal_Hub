@@ -15,7 +15,7 @@ import type { MusicAlbum } from '../../shared/types/index.ts';
 import { getMusicRatingColorClass } from './musicRating.ts';
 import { formatRating } from './musicVaultHelpers.ts';
 import {
-  buildMode8RowTargets,
+  buildMode7RadialTargets,
   calculateGrid,
   DEFAULT_WALLPAPER_CONFIG,
   generateOklabRowWallpapers,
@@ -110,10 +110,14 @@ export function MusicWallpaperPanel({
     return calculateGrid(firstChunkLen, resolution.width, resolution.height);
   }, [currentPreview.chunks, resolution.width, resolution.height]);
 
-  const previewRowHues = useMemo(() => {
+  const previewTargetMap = useMemo(() => {
     const rows = Math.max(1, previewGrid.rows || 9);
     const cols = Math.max(1, previewGrid.cols || 16);
-    return buildMode8RowTargets(cols, rows).rowTargetsHex;
+    return {
+      cols,
+      rows,
+      hex: buildMode7RadialTargets(cols, rows).targetGridHex,
+    };
   }, [previewGrid.cols, previewGrid.rows]);
 
   const activeWallpaper = wallpapers[activeWallpaperIdx] ?? null;
@@ -224,7 +228,7 @@ export function MusicWallpaperPanel({
             <div className="hidden sm:flex items-center gap-1.5 text-xs text-slate-400">
               <Palette size={13} className="text-blue-400" />
               <span className="font-medium text-slate-200">
-                OKLAB Color Rows (Mode 8)
+                Radial Perceptual OKLAB (Mode 7)
               </span>
             </div>
           </div>
@@ -548,50 +552,64 @@ export function MusicWallpaperPanel({
                   </div>
                 </div>
 
-                {/* Rendered Wallpaper + Row Hue Legend */}
-                <div className="flex-1 min-h-0 p-5 flex items-center justify-center gap-3 overflow-auto">
-                  {/* Vertical OKLAB Row Hue Guide */}
-                  <div
-                    className="hidden sm:flex flex-col shrink-0 rounded-full overflow-hidden border border-white/[0.12] w-2.5 self-stretch max-h-[65vh] my-auto"
-                    title="Target OKLAB hue per row (top to bottom)"
-                  >
-                    {activeWallpaper.rowTargetsHex.map((hex, rIdx) => (
-                      <div
-                        key={rIdx}
-                        className="flex-1"
-                        style={{ backgroundColor: hex }}
-                      />
-                    ))}
-                  </div>
-
-                  <div className="flex-1 min-w-0 flex items-center justify-center">
+                {/* Rendered Wallpaper + Radial Target Map */}
+                <div className="flex-1 min-h-0 p-5 flex flex-col items-center justify-center gap-3 overflow-auto">
+                  <div className="relative max-w-full flex items-center justify-center">
                     <img
                       src={activeWallpaper.dataUrl}
-                      alt={`OKLAB Mode 8 album wallpaper ${activeWallpaper.index}`}
-                      className="max-w-full max-h-[calc(100vh-260px)] rounded-lg border border-white/[0.12] bg-black object-contain"
+                      alt={`Radial perceptual OKLAB Mode 7 album wallpaper ${activeWallpaper.index}`}
+                      className="max-w-full max-h-[calc(100vh-290px)] rounded-lg border border-white/[0.12] bg-black object-contain"
                     />
+                  </div>
+
+                  {/* Compact 2D Radial OKLAB Target Map Legend */}
+                  <div className="shrink-0 flex items-center gap-3 px-3 py-2 rounded-lg bg-[#0B101B] border border-white/[0.08]">
+                    <div
+                      className="grid gap-[1px] bg-black/80 rounded overflow-hidden border border-white/[0.12] shrink-0"
+                      style={{
+                        gridTemplateColumns: `repeat(${activeWallpaper.cols}, minmax(0, 1fr))`,
+                        width: 64,
+                        aspectRatio: `${activeWallpaper.width} / ${activeWallpaper.height}`,
+                      }}
+                      title="Radial OKLAB target color map (white center → saturated ring → dark edges)"
+                    >
+                      {activeWallpaper.targetGridHex.map((hex, idx) => (
+                        <div key={idx} style={{ backgroundColor: hex }} />
+                      ))}
+                    </div>
+                    <span className="text-[11px] text-slate-400">
+                      OKLAB Radial Target Map · White center → color ring → dark edges
+                    </span>
                   </div>
                 </div>
               </>
             ) : (
               /* Pre-generation Placeholder */
               <div className="flex-1 flex flex-col items-center justify-center p-8 text-center gap-5">
-                <div className="flex items-stretch gap-3">
-                  <div className="w-3 rounded-full overflow-hidden border border-white/[0.12] flex flex-col">
-                    {previewRowHues.map((hex, idx) => (
+                <div
+                  className="relative w-64 sm:w-80 rounded-xl overflow-hidden border border-white/[0.12] bg-black"
+                  style={{ aspectRatio: `${resolution.width} / ${resolution.height}` }}
+                >
+                  <div
+                    className="absolute inset-0 grid gap-[2px] p-[2px] opacity-65"
+                    style={{
+                      gridTemplateColumns: `repeat(${previewTargetMap.cols}, minmax(0, 1fr))`,
+                    }}
+                  >
+                    {previewTargetMap.hex.map((hex, idx) => (
                       <div
                         key={idx}
-                        className="flex-1"
+                        className="rounded-[2px]"
                         style={{ backgroundColor: hex }}
                       />
                     ))}
                   </div>
-                  <div className="w-64 sm:w-80 aspect-video rounded-xl border border-white/[0.1] bg-[#0D1320] flex flex-col items-center justify-center gap-2 p-4">
-                    <ImageIcon size={28} className="text-slate-600" />
-                    <span className="font-mono-tabular text-xs text-slate-400">
+                  <div className="absolute inset-0 bg-[#090D16]/45 flex flex-col items-center justify-center gap-1.5 p-4 backdrop-blur-[1px]">
+                    <ImageIcon size={26} className="text-slate-100 drop-shadow" />
+                    <span className="font-mono-tabular text-xs font-semibold text-white drop-shadow">
                       {resolution.width} × {resolution.height}
                     </span>
-                    <span className="text-[11px] text-slate-500">
+                    <span className="text-[11px] text-slate-200 drop-shadow">
                       {currentPreview.included.length > 0
                         ? `${currentPreview.included.length} covers · ${currentPreview.chunks.length} wallpaper${
                             currentPreview.chunks.length === 1 ? '' : 's'
@@ -603,10 +621,10 @@ export function MusicWallpaperPanel({
 
                 <div className="max-w-md space-y-1.5">
                   <h3 className="text-sm font-semibold text-slate-100">
-                    OKLAB Color-Row Wallpaper Generator
+                    Radial Perceptual OKLAB Wallpaper Generator
                   </h3>
                   <p className="text-xs text-slate-400 leading-relaxed">
-                    Each grid row targets a fixed hue from top to bottom in perceptual OKLAB space. Albums are globally matched to the row that best fits their cover art using optimal linear sum assignment.
+                    Builds a smooth radial gradient in perceptual OKLAB space—white center transitioning into a saturated color ring and fading gently to dark edges. Albums are globally matched to their closest perceived slot using optimal linear sum assignment.
                   </p>
                 </div>
               </div>
