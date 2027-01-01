@@ -40,7 +40,9 @@ import {
   readCoverFileAsDataUrl,
   releaseDateSortKey,
 } from './musicVaultHelpers.ts';
+import { LikedSongsEditor } from './LikedSongsEditor.tsx';
 import { MusicAlbumModal } from './MusicAlbumModal';
+import { MusicWallpaperPanel } from './MusicWallpaperPanel.tsx';
 
 interface MusicViewProps {
   createAlbumSignal: number;
@@ -52,7 +54,7 @@ interface MusicViewProps {
   }) => void;
 }
 
-type MusicFilterTab = 'albums' | 'listened' | 'to-listen' | 'rankings';
+type MusicFilterTab = 'albums' | 'listened' | 'to-listen' | 'rankings' | 'wallpaper';
 type EditorKind = 'album' | 'artist';
 type RankingSortKey =
   | 'rating-desc'
@@ -795,8 +797,46 @@ export function MusicView({
         </div>
       )}
 
-      {/* Sub-navigation bar when in Rankings mode vs Split Browser+Editor */}
-      {activeTab === 'rankings' ? (
+      {/* Sub-navigation bar when in Wallpaper or Rankings mode vs Split Browser+Editor */}
+      {activeTab === 'wallpaper' ? (
+        <MusicWallpaperPanel
+          albums={library?.albums ?? []}
+          loading={loading}
+          onOpenAlbum={openAlbumModal}
+          headerTabs={
+            <div
+              role="tablist"
+              aria-label="Music sections"
+              className="flex items-center p-0.5 rounded-lg bg-[#090D16] border border-white/[0.08]"
+            >
+              {(
+                [
+                  { id: 'albums', label: 'Albums' },
+                  { id: 'listened', label: 'Listened' },
+                  { id: 'to-listen', label: 'To Listen' },
+                  { id: 'rankings', label: 'Rankings' },
+                  { id: 'wallpaper', label: 'Wallpaper' },
+                ] as { id: MusicFilterTab; label: string }[]
+              ).map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === t.id}
+                  onClick={() => setActiveTab(t.id)}
+                  className={`px-3 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                    activeTab === t.id
+                      ? 'bg-blue-600 text-white'
+                      : 'text-slate-400 hover:text-slate-100'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          }
+        />
+      ) : activeTab === 'rankings' ? (
         <div className="flex-1 min-h-0 p-6 flex flex-col overflow-hidden">
           <div className="flex-1 min-h-0 flex flex-col rounded-xl bg-[#0D1320] border border-white/[0.08] overflow-hidden">
             {/* Rankings Header & Controls */}
@@ -813,6 +853,7 @@ export function MusicView({
                       { id: 'listened', label: 'Listened' },
                       { id: 'to-listen', label: 'To Listen' },
                       { id: 'rankings', label: 'Rankings' },
+                      { id: 'wallpaper', label: 'Wallpaper' },
                     ] as { id: MusicFilterTab; label: string }[]
                   ).map((t) => (
                     <button
@@ -1037,6 +1078,7 @@ export function MusicView({
                       { id: 'listened', label: 'Listened' },
                       { id: 'to-listen', label: 'To Listen' },
                       { id: 'rankings', label: 'Rankings' },
+                      { id: 'wallpaper', label: 'Wallpaper' },
                     ] as { id: MusicFilterTab; label: string }[]
                   ).map((t) => (
                     <button
@@ -1703,85 +1745,7 @@ export function MusicView({
                       </div>
                     )}
 
-                    {likedSongs.length > 0 && (
-                      <ul className="space-y-1.5">
-                        {likedSongs.map((song, idx) => (
-                          <li key={idx} className="flex items-center gap-2">
-                            <span className="font-mono-tabular text-[11px] text-slate-500 w-5 text-right shrink-0">
-                              {idx + 1}.
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setLikedSongs((prev) =>
-                                  prev.map((s, i) =>
-                                    i === idx ? { ...s, starred: !s.starred } : s
-                                  )
-                                )
-                              }
-                              aria-label={
-                                song.starred
-                                  ? `Unstar ${song.title}`
-                                  : `Star ${song.title} as favourite`
-                              }
-                              title="Star as favourite song"
-                              className={`h-8 w-8 rounded-md border flex items-center justify-center transition-colors shrink-0 ${
-                                song.starred
-                                  ? 'bg-amber-500/20 border-amber-400/40 text-amber-300'
-                                  : 'bg-[#111827] border-white/[0.08] text-slate-500 hover:text-amber-300'
-                              }`}
-                            >
-                              <Star
-                                size={13}
-                                fill={song.starred ? 'currentColor' : 'none'}
-                              />
-                            </button>
-                            <input
-                              type="text"
-                              value={song.title}
-                              onChange={(e) =>
-                                setLikedSongs((prev) =>
-                                  prev.map((s, i) =>
-                                    i === idx ? { ...s, title: e.target.value } : s
-                                  )
-                                )
-                              }
-                              className="flex-1 h-8 px-2.5 rounded-md bg-[#111827] border border-white/[0.08] text-xs text-slate-100 focus:outline-none focus:border-blue-500"
-                            />
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setLikedSongs((prev) =>
-                                  prev.map((s, i) =>
-                                    i === idx ? { ...s, wikilink: !s.wikilink } : s
-                                  )
-                                )
-                              }
-                              title="Toggle [[wikilink]] brackets for this song"
-                              className={`h-8 px-2 rounded-md border font-mono-tabular text-[11px] transition-colors shrink-0 ${
-                                song.wikilink
-                                  ? 'bg-blue-500/20 border-blue-400/40 text-blue-200'
-                                  : 'bg-[#111827] border-white/[0.08] text-slate-400 hover:text-slate-200'
-                              }`}
-                            >
-                              [[ ]]
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setLikedSongs((prev) =>
-                                  prev.filter((_, i) => i !== idx)
-                                )
-                              }
-                              aria-label="Remove song"
-                              className="p-1.5 text-slate-500 hover:text-rose-300 shrink-0"
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
+                    <LikedSongsEditor songs={likedSongs} onChange={setLikedSongs} />
 
                     <div className="flex items-center gap-2 pt-1">
                       <button

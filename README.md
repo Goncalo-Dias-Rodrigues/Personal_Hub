@@ -30,7 +30,7 @@ Click the top-left **Tempo (`Work · Hobby`)** switcher to flip between modes wi
 | **Dashboard** — Today's Calendar, Tasks, Sprints & Experiments | **Dashboard** — Today's Calendar, Hobby Tasks, Music Vault & Writing Studio |
 | **Calendar** — Daytime planner with drag-to-schedule, resizing & recurring series | **Calendar** — Full schedule with Hobby-filtered due-task overlays & time-blocking |
 | **Tasks** — Work backlog with priorities, subtasks, estimates & sprint points | **Tasks** — Dedicated Hobby queue separated via the Work/Hobby super-tag |
-| **Board** — Customizable drag-and-drop Kanban workflow | **Music** — Bidirectional local Markdown sync with an Obsidian Music Vault |
+| **Board** — Customizable drag-and-drop Kanban workflow | **Music** — Obsidian Markdown sync, rankings & OKLAB wallpaper generator |
 | **Sprints** — Sprint planning, cycle progress & incomplete-item rollover | **Writing** — Word/Docs-style creative writing studio with Story Bible & snapshots |
 | **Experiments** — Tiny Experiments Lab + 100-state evolving Tiny City | *(Plus seasonal **Tempo Rewind** & **Music Rewind** every December)* |
 | **Sheets** — Dynamic Personal Finance Tracker with Google Sheets import/export | |
@@ -68,7 +68,11 @@ A visual album library built directly on top of a plain-text Obsidian Music fold
 - **Direct Atomic Markdown Sync**: Reads and writes `Artists.md`, `Albums.md`, `Artists/*.md`, and `Albums/*.md` (plus backward-compatible legacy vault detection) with an editable vault path and atomic writes.
 - **Auto-Linking**: Adding or editing an album automatically updates `Albums.md` and creates or updates the matching artist note and `Artists.md` index (`### Listened` / `### To Listen`).
 - **Release Dates, Decimal Ratings & Starred Tracks**: Preserves release dates (`DD/MM/YYYY`, `MM/YYYY`, or `YYYY`), saves color-coded `0–10` decimal scores (`Rating: 8.5/10`), supports **bulk-pasting** tracks into `Liked Songs`, and lets you star favorite tracks (`★`).
-- **Album Covers & Rankings**: Drag-and-drop or upload cover images (`PNG`, `JPG`, `WEBP`, `GIF` up to 6 MB) stored locally, sort rankings by rating, release date, starred tracks, liked tracks, title, or artist, and schedule listening sessions straight to Calendar or Tasks.
+- **Album Covers & Rankings**: Drag-and-drop or upload cover images (`PNG`, `JPG`, `WEBP`, `GIF` up to 6 MB) stored locally, sort rankings by rating, release date, starred tracks, liked tracks, title, or artist, edit albums in a dedicated modal, and schedule listening sessions straight to Calendar or Tasks.
+- **OKLAB Color-Row Wallpaper Generator (`Wallpaper` tab)**: Generates album-cover mosaic wallpapers locally via HTML5 Canvas (no Python required) using perceptually uniform **OKLAB** color averaging, fixed rainbow hue rows top-to-bottom (Mode 8), and exact global optimal assignment (Hungarian algorithm):
+  - **Three Selection Modes**: **10/10 Only** (exclusively `10/10` albums), **Top Rated** (highest-rated albums available up to the grid limit, default `144`), and **All (Descending)** (batches all albums across multiple wallpapers from highest rated down to unrated).
+  - **Customization & Export**: Adjustable max albums per wallpaper (presets `36` / `64` / `100` / `144` or custom), resolution (`1920×1080`, `2560×1440`, `3840×2160`, `1080×1920`), tile gap margin, a live vertical OKLAB row-hue guide, and individual or batch PNG download.
+  - **Missing-Cover Warnings**: Albums without cover art (or whose image fails to load) are skipped without blocking generation and reported in an expandable warning list where clicking any album opens it directly to upload a cover.
 
 ### 4. Tiny Experiments Lab & 100-State Tiny City *(Working Mode → Tab `6` + Sidebar)*
 Inspired by Anne-Laure Le Cunff's *Tiny Experiments* methodology—designed around curiosity loops rather than streak pressure.

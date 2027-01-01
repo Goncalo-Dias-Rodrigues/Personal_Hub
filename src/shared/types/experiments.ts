@@ -9,6 +9,8 @@ export type PactFrequency =
   | 'quarterly'
   | 'yearly';
 
+export type PactFrequencyRule = 'at-least' | 'at-most';
+
 export type PactStatus = 'active' | 'paused' | 'completed' | 'pivoted';
 export type GrowthLoopDecision = 'persist' | 'pause' | 'pivot';
 export type PactCheckInStatus = 'done' | 'skipped-data';
@@ -32,6 +34,8 @@ export interface ExperimentPact {
   durationLabel: string;
   targetDays: number;
   frequency: PactFrequency;
+  frequencyRule?: PactFrequencyRule;
+  frequencyCount?: number;
   kairosMode: KairosEnergyMode;
   hypothesis: string;
   purposefulWhy: string;

@@ -2,6 +2,7 @@ import {
   AlertTriangle,
   Archive,
   ArchiveRestore,
+  ArrowLeftRight,
   CheckCircle2,
   Download,
   Edit3,
@@ -19,6 +20,7 @@ import type { FormEvent } from 'react';
 import { useCalendar } from '../../context/CalendarContext.tsx';
 import type {
   SheetGoalSplit,
+  SheetGoalSplitStrategy,
   SheetMovement,
   SheetMovementType,
   SheetRecurringRule,
@@ -26,6 +28,7 @@ import type {
 } from '../../shared/types/index.ts';
 import {
   MOVEMENT_TYPE_LABELS,
+  computeGoalBalancesExcludingMovement,
   computeSheetsDerivedState,
   formatEur,
   formatMonthLabel,
@@ -108,6 +111,14 @@ export function SheetsView({ createSignal }: SheetsViewProps) {
     if (!store) return null;
     return computeSheetsDerivedState(store);
   }, [store]);
+
+  const modalGoalBalances = useMemo(() => {
+    if (!store || !derived) return {};
+    if (entryModal?.kind === 'movement' && entryModal.editing?.id) {
+      return computeGoalBalancesExcludingMovement(store, entryModal.editing.id);
+    }
+    return derived.currentGoalBalances;
+  }, [store, derived, entryModal]);
 
   const locNameById = useMemo(() => {
     if (!store) return new Map<string, string>();
@@ -245,6 +256,7 @@ export function SheetsView({ createSignal }: SheetsViewProps) {
     goalId: string;
     toGoalId?: string;
     goalSplits?: SheetGoalSplit[] | null;
+    goalSplitStrategy?: SheetGoalSplitStrategy | null;
     startMonth: string;
     endMonth?: string;
   }) {
@@ -430,6 +442,20 @@ export function SheetsView({ createSignal }: SheetsViewProps) {
             >
               <Download size={14} className="text-emerald-400" />
               <span>Export</span>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setEntryModal({
+                  kind: 'movement',
+                  defaultType: 'reserve',
+                  defaultFromGoalId: derived.freeGoalId,
+                })
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#141C2B] hover:bg-[#1C273C] border border-white/[0.08] text-xs font-medium text-slate-200 transition-colors whitespace-nowrap"
+            >
+              <ArrowLeftRight size={14} className="text-violet-400" />
+              <span>Move Goals</span>
             </button>
             <button
               type="button"
@@ -1254,6 +1280,11 @@ export function SheetsView({ createSignal }: SheetsViewProps) {
                 <div className="divide-y divide-white/[0.06] border-t border-white/[0.06]">
                   {visibleGoals.map((g) => {
                     const liveBal = derived.currentGoalBalances[g.id] ?? g.initialBalanceEur;
+                    const fillPct =
+                      !g.isDefaultFree && g.targetEur && g.targetEur > 0
+                        ? Math.min(100, Math.round((liveBal / g.targetEur) * 100))
+                        : null;
+                    const isFull = fillPct !== null && fillPct >= 100;
                     return (
                       <div
                         key={g.id}
@@ -1281,6 +1312,15 @@ export function SheetsView({ createSignal }: SheetsViewProps) {
                               }}
                               className="w-32 px-2 py-1 rounded bg-transparent hover:bg-[#090D16] focus:bg-[#090D16] border border-transparent focus:border-blue-500 text-slate-100 font-medium"
                             />
+                          )}
+                          {fillPct !== null && (
+                            <span
+                              className={`font-mono-tabular text-[11px] font-medium ${
+                                isFull ? 'text-emerald-400' : 'text-slate-400'
+                              }`}
+                            >
+                              {fillPct}%
+                            </span>
                           )}
                           {g.archived && <span className="text-[11px] text-slate-500">· Archived</span>}
                         </div>
@@ -1332,6 +1372,23 @@ export function SheetsView({ createSignal }: SheetsViewProps) {
                           <span className="font-mono-tabular font-semibold text-blue-300 w-24 text-right">
                             {formatEur(liveBal)}
                           </span>
+                          {!g.archived && store.goals.filter((item) => !item.archived).length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEntryModal({
+                                  kind: 'movement',
+                                  defaultType: 'reserve',
+                                  defaultFromGoalId: g.id,
+                                })
+                              }
+                              title={`Move money from ${g.name} to another goal`}
+                              aria-label={`Move money from ${g.name}`}
+                              className="p-1.5 rounded hover:bg-violet-500/20 text-slate-400 hover:text-violet-300"
+                            >
+                              <ArrowLeftRight size={13} />
+                            </button>
+                          )}
                           {!g.isDefaultFree && (
                             <button
                               type="button"
@@ -1413,11 +1470,13 @@ export function SheetsView({ createSignal }: SheetsViewProps) {
                             ? `${locNameById.get(rule.locationId) ?? '?'} → ${locNameById.get(rule.toLocationId ?? '') ?? '?'}`
                             : rule.type === 'reserve'
                               ? `${goalNameById.get(rule.goalId) ?? 'Free'} → ${goalNameById.get(rule.toGoalId ?? '') ?? '?'}`
-                              : rule.type === 'income' && rule.goalSplits && rule.goalSplits.length > 0
-                                ? `${locNameById.get(rule.locationId) ?? '?'} · ${rule.goalSplits
-                                    .map((s) => `${goalNameById.get(s.goalId) ?? 'Free'} ${s.percentage}%`)
-                                    .join(' · ')}`
-                                : `${locNameById.get(rule.locationId) ?? '?'} · ${goalNameById.get(rule.goalId) ?? 'Free'}`}
+                              : rule.type === 'income' && rule.goalSplitStrategy === 'even_exclude_free'
+                                ? `${locNameById.get(rule.locationId) ?? '?'} · Auto even split (excl. Free, skips 100%)`
+                                : rule.type === 'income' && rule.goalSplits && rule.goalSplits.length > 0
+                                  ? `${locNameById.get(rule.locationId) ?? '?'} · ${rule.goalSplits
+                                      .map((s) => `${goalNameById.get(s.goalId) ?? 'Free'} ${s.percentage}%`)
+                                      .join(' · ')}`
+                                  : `${locNameById.get(rule.locationId) ?? '?'} · ${goalNameById.get(rule.goalId) ?? 'Free'}`}
                         </p>
                       </div>
 
@@ -1523,6 +1582,7 @@ export function SheetsView({ createSignal }: SheetsViewProps) {
         state={entryModal}
         locations={orderedLocations}
         goals={orderedGoals}
+        goalBalances={modalGoalBalances}
         freeGoalId={derived.freeGoalId}
         defaultStartMonth={store.configuration.startMonth}
         onClose={() => setEntryModal(null)}

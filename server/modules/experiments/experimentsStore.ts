@@ -14,6 +14,7 @@ import type {
   PactCheckIn,
   PactCheckInStatus,
   PactFrequency,
+  PactFrequencyRule,
   PactStatus,
   PlusMinusNextEntry,
   ResistanceCheckIn,
@@ -38,6 +39,10 @@ const VALID_FREQ: ReadonlySet<PactFrequency> = new Set([
   'monthly',
   'quarterly',
   'yearly',
+]);
+const VALID_FREQ_RULES: ReadonlySet<PactFrequencyRule> = new Set([
+  'at-least',
+  'at-most',
 ]);
 const VALID_PACT_STATUS: ReadonlySet<PactStatus> = new Set([
   'active',
@@ -180,6 +185,36 @@ export function validatePactPayload(
     ? (body.frequency as PactFrequency)
     : existing?.frequency ?? 'daily';
 
+  const supportsRule = frequency === 'weekly' || frequency === 'monthly';
+  let frequencyRule: PactFrequencyRule | undefined = supportsRule
+    ? existing?.frequencyRule
+    : undefined;
+  if (body.frequencyRule !== undefined) {
+    if (!body.frequencyRule || !supportsRule) {
+      frequencyRule = undefined;
+    } else if (VALID_FREQ_RULES.has(body.frequencyRule as PactFrequencyRule)) {
+      frequencyRule = body.frequencyRule as PactFrequencyRule;
+    }
+  }
+
+  let frequencyCount: number | undefined = frequencyRule
+    ? existing?.frequencyCount
+    : undefined;
+  if (frequencyRule) {
+    const maxPerPeriod = frequency === 'weekly' ? 7 : 31;
+    const rawCount =
+      body.frequencyCount !== undefined
+        ? Number(body.frequencyCount)
+        : existing?.frequencyCount ?? (frequency === 'weekly' ? 3 : 4);
+    frequencyCount = Number.isFinite(rawCount)
+      ? Math.max(1, Math.min(maxPerPeriod, Math.round(rawCount)))
+      : frequency === 'weekly'
+        ? 3
+        : 4;
+  } else {
+    frequencyCount = undefined;
+  }
+
   const kairosMode = VALID_KAIROS.has(body.kairosMode as KairosEnergyMode)
     ? (body.kairosMode as KairosEnergyMode)
     : existing?.kairosMode ?? 'gentle';
@@ -255,6 +290,8 @@ export function validatePactPayload(
     durationLabel,
     targetDays,
     frequency,
+    ...(frequencyRule ? { frequencyRule } : {}),
+    ...(frequencyRule && frequencyCount ? { frequencyCount } : {}),
     kairosMode,
     hypothesis,
     purposefulWhy,

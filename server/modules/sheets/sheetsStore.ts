@@ -208,20 +208,40 @@ export function sanitizeSheetsStore(raw: unknown): SheetsStore {
     amountEur: number
   ): SheetGoalSplit[] | undefined => {
     if (!Array.isArray(rawSplits) || rawSplits.length === 0) return undefined;
-    const merged = new Map<string, number>();
+    const merged = new Map<string, { percentage: number; amountEur: number; hasAllExact: boolean }>();
     for (const item of rawSplits) {
       if (!item || typeof item !== 'object') continue;
       const rec = item as Record<string, unknown>;
       const gid = cleanText(rec.goalId, 80);
       if (!gid || !goalIds.has(gid)) continue;
       const pct = roundPercentage(Math.max(0, Math.min(100, Number(rec.percentage) || 0)));
-      if (pct <= 0) continue;
-      merged.set(gid, roundPercentage((merged.get(gid) ?? 0) + pct));
+      const rawAmt = Number(rec.amountEur);
+      const hasExact =
+        rec.amountEur !== undefined &&
+        rec.amountEur !== null &&
+        Number.isFinite(rawAmt) &&
+        rawAmt >= 0;
+      if (pct <= 0 && (!hasExact || rawAmt <= 0)) continue;
+      const prev = merged.get(gid);
+      if (prev) {
+        merged.set(gid, {
+          percentage: roundPercentage(prev.percentage + pct),
+          amountEur: roundEur(prev.amountEur + (hasExact ? rawAmt : 0)),
+          hasAllExact: prev.hasAllExact && hasExact,
+        });
+      } else {
+        merged.set(gid, {
+          percentage: pct,
+          amountEur: hasExact ? roundEur(rawAmt) : 0,
+          hasAllExact: hasExact,
+        });
+      }
     }
     if (merged.size === 0) return undefined;
-    const list = Array.from(merged.entries()).map(([goalId, percentage]) => ({
+    const list = Array.from(merged.entries()).map(([goalId, v]) => ({
       goalId,
-      percentage,
+      percentage: v.percentage,
+      ...(v.hasAllExact ? { amountEur: v.amountEur } : {}),
     }));
     const computed = computeGoalSplitAmounts(amountEur, list, freeGoalId);
     return computed.length > 0 ? computed : undefined;
@@ -291,7 +311,14 @@ export function sanitizeSheetsStore(raw: unknown): SheetsStore {
           const startMonth =
             normalizeMonthKey(String(r.startMonth ?? '')) ?? configuration.startMonth;
           const endMonth = normalizeMonthKey(String(r.endMonth ?? '')) ?? undefined;
-          const goalSplits = type === 'income' ? sanitizeSplits(r.goalSplits, amountEur) : undefined;
+          const goalSplitStrategy =
+            type === 'income' && r.goalSplitStrategy === 'even_exclude_free'
+              ? ('even_exclude_free' as const)
+              : undefined;
+          const goalSplits =
+            type === 'income' && !goalSplitStrategy
+              ? sanitizeSplits(r.goalSplits, amountEur)
+              : undefined;
 
           return {
             id: cleanText(r.id, 80) || `rec-${crypto.randomUUID()}`,
@@ -310,6 +337,7 @@ export function sanitizeSheetsStore(raw: unknown): SheetsStore {
                 : freeGoalId,
             ...(cleanText(r.toGoalId, 80) ? { toGoalId: cleanText(r.toGoalId, 80) } : {}),
             ...(goalSplits ? { goalSplits } : {}),
+            ...(goalSplitStrategy ? { goalSplitStrategy } : {}),
             startMonth,
             ...(endMonth ? { endMonth } : {}),
             createdAt: typeof r.createdAt === 'string' && r.createdAt ? r.createdAt : now,
@@ -1777,7 +1805,11 @@ export async function buildFinanceExportPayload(
       r.amountEur,
       escapeSpreadsheetFormulaCell(locMap.get(r.locationId) ?? ''),
       escapeSpreadsheetFormulaCell(r.toLocationId ? locMap.get(r.toLocationId) ?? '' : ''),
-      escapeSpreadsheetFormulaCell(formatGoalColumn(r.type, r.goalId, r.goalSplits)),
+      escapeSpreadsheetFormulaCell(
+        r.type === 'income' && r.goalSplitStrategy === 'even_exclude_free'
+          ? 'Auto Even (Excl. Free)'
+          : formatGoalColumn(r.type, r.goalId, r.goalSplits)
+      ),
       escapeSpreadsheetFormulaCell(r.toGoalId ? goalMap.get(r.toGoalId) ?? '' : ''),
       r.startMonth,
       r.endMonth ?? '',

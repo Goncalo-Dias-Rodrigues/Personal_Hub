@@ -1,9 +1,10 @@
-import { Percent, Repeat, X } from 'lucide-react';
+import { ArrowLeftRight, Equal, Percent, Repeat, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import type {
   SheetAccountLocation,
   SheetGoalSplit,
+  SheetGoalSplitStrategy,
   SheetMovement,
   SheetMovementType,
   SheetRecurringRule,
@@ -12,15 +13,23 @@ import type {
 import {
   MOVEMENT_TYPE_HINTS,
   MOVEMENT_TYPE_LABELS,
+  computeEvenGoalSplitExcludingFree,
   computeGoalSplitAmounts,
   formatEur,
   getCurrentMonthKey,
   getTodayIsoDate,
+  roundEur,
   roundPercentage,
 } from './sheetsEngine.ts';
 
 export type SheetsEntryModalState =
-  | { kind: 'movement'; editing?: SheetMovement | null; defaultType?: SheetMovementType }
+  | {
+      kind: 'movement';
+      editing?: SheetMovement | null;
+      defaultType?: SheetMovementType;
+      defaultFromGoalId?: string;
+      defaultToGoalId?: string;
+    }
   | { kind: 'recurring'; editing?: SheetRecurringRule | null }
   | null;
 
@@ -28,6 +37,7 @@ interface SheetsMovementModalProps {
   state: SheetsEntryModalState;
   locations: SheetAccountLocation[];
   goals: SheetSavingsGoal[];
+  goalBalances: Record<string, number>;
   freeGoalId: string;
   defaultStartMonth: string;
   onClose: () => void;
@@ -55,6 +65,7 @@ interface SheetsMovementModalProps {
     goalId: string;
     toGoalId?: string;
     goalSplits?: SheetGoalSplit[] | null;
+    goalSplitStrategy?: SheetGoalSplitStrategy | null;
     startMonth: string;
     endMonth?: string;
   }) => Promise<void>;
@@ -66,6 +77,7 @@ export function SheetsMovementModal({
   state,
   locations,
   goals,
+  goalBalances,
   freeGoalId,
   defaultStartMonth,
   onClose,
@@ -85,8 +97,8 @@ export function SheetsMovementModal({
   const [goalId, setGoalId] = useState(freeGoalId);
   const [toGoalId, setToGoalId] = useState('');
 
-  // Income percentage split state
-  const [goalAllocationMode, setGoalAllocationMode] = useState<'single' | 'split'>('single');
+  // Income allocation state: single goal, smart even split excluding Free, or custom %
+  const [goalAllocationMode, setGoalAllocationMode] = useState<'single' | 'even' | 'split'>('single');
   const [splitPctStrings, setSplitPctStrings] = useState<Record<string, string>>({});
   const [autoAssignFree, setAutoAssignFree] = useState(true);
 
@@ -162,16 +174,21 @@ export function SheetsMovementModal({
         setSplitPctStrings(init.map);
         setAutoAssignFree(init.autoFree);
       } else {
+        const defaultFrom = state.defaultFromGoalId || freeGoalId;
+        const fallbackTo =
+          state.defaultToGoalId && state.defaultToGoalId !== defaultFrom
+            ? state.defaultToGoalId
+            : activeGoals.find((g) => g.id !== defaultFrom)?.id ?? firstCustomGoal;
         setType(state.defaultType ?? 'expense');
         setDate(getTodayIsoDate());
         setDescription('');
         setAmountStr('');
         setLocationId(firstLoc);
         setToLocationId(secondLoc);
-        setGoalId(freeGoalId);
-        setToGoalId(firstCustomGoal);
+        setGoalId(defaultFrom);
+        setToGoalId(fallbackTo);
         setGoalAllocationMode('single');
-        const init = buildInitialSplitMap(freeGoalId);
+        const init = buildInitialSplitMap(defaultFrom);
         setSplitPctStrings(init.map);
         setAutoAssignFree(true);
       }
@@ -189,8 +206,9 @@ export function SheetsMovementModal({
         setStartMonth(r.startMonth || getCurrentMonthKey());
         setEndMonth(r.endMonth || '');
         setActive(r.active);
+        const isEvenAuto = r.type === 'income' && r.goalSplitStrategy === 'even_exclude_free';
         const hasSplits = r.type === 'income' && Array.isArray(r.goalSplits) && r.goalSplits.length > 0;
-        setGoalAllocationMode(hasSplits ? 'split' : 'single');
+        setGoalAllocationMode(isEvenAuto ? 'even' : hasSplits ? 'split' : 'single');
         const init = buildInitialSplitMap(r.goalId || freeGoalId, r.goalSplits);
         setSplitPctStrings(init.map);
         setAutoAssignFree(init.autoFree);
@@ -218,6 +236,11 @@ export function SheetsMovementModal({
     const parsed = Number(amountStr.replace(',', '.'));
     return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
   }, [amountStr]);
+
+  const evenSplitResult = useMemo(
+    () => computeEvenGoalSplitExcludingFree(numericAmount, goals, goalBalances, freeGoalId),
+    [numericAmount, goals, goalBalances, freeGoalId]
+  );
 
   const parsedSplitValues = useMemo(() => {
     const entries = splitEligibleGoals.map((g) => {
@@ -286,6 +309,17 @@ export function SheetsMovementModal({
     setSplitPctStrings(next);
   }
 
+  function handleEqualSplitExclFree() {
+    setError(null);
+    setAutoAssignFree(false);
+    const result = computeEvenGoalSplitExcludingFree(numericAmount, goals, goalBalances, freeGoalId);
+    const next: Record<string, string> = {};
+    for (const g of splitEligibleGoals) {
+      next[g.id] = String(result.percentagesByGoal[g.id] ?? 0);
+    }
+    setSplitPctStrings(next);
+  }
+
   function handleResetFree100() {
     setError(null);
     setAutoAssignFree(true);
@@ -322,7 +356,7 @@ export function SheetsMovementModal({
     }
   }
 
-  function switchAllocationMode(mode: 'single' | 'split') {
+  function switchAllocationMode(mode: 'single' | 'even' | 'split') {
     setError(null);
     setGoalAllocationMode(mode);
     if (mode === 'split') {
@@ -333,6 +367,14 @@ export function SheetsMovementModal({
         setAutoAssignFree(init.autoFree);
       }
     }
+  }
+
+  function handleSwapReserveGoals() {
+    setError(null);
+    const prevFrom = goalId;
+    const prevTo = toGoalId;
+    setGoalId(prevTo || freeGoalId);
+    setToGoalId(prevFrom);
   }
 
   async function handleSubmit(e: FormEvent) {
@@ -348,6 +390,7 @@ export function SheetsMovementModal({
     }
 
     let finalGoalSplits: SheetGoalSplit[] | null | undefined;
+    let finalGoalSplitStrategy: SheetGoalSplitStrategy | null | undefined;
     let effectiveSingleGoalId = goalId || freeGoalId;
 
     if (type === 'income' || type === 'expense') {
@@ -355,7 +398,25 @@ export function SheetsMovementModal({
         setError('Select an account.');
         return;
       }
-      if (type === 'income' && goalAllocationMode === 'split') {
+      if (type === 'income' && goalAllocationMode === 'even') {
+        const computedEven = computeEvenGoalSplitExcludingFree(
+          parsedAmount,
+          goals,
+          goalBalances,
+          freeGoalId
+        );
+        if (currentState.kind === 'recurring') {
+          finalGoalSplitStrategy = 'even_exclude_free';
+          finalGoalSplits = null;
+        } else {
+          finalGoalSplits = computedEven.splits;
+        }
+        const primary = [...computedEven.splits].sort((a, b) => b.percentage - a.percentage)[0];
+        if (primary) {
+          effectiveSingleGoalId = primary.goalId;
+        }
+      } else if (type === 'income' && goalAllocationMode === 'split') {
+        finalGoalSplitStrategy = null;
         const { entries, totalPct, remainingPct } = parsedSplitValues;
         if (totalPct > 100.01) {
           setError(
@@ -379,9 +440,12 @@ export function SheetsMovementModal({
         if (primary) {
           effectiveSingleGoalId = primary.goalId;
         }
-      } else if (type === 'income' && currentState.editing?.goalSplits?.length) {
-        // Explicit null tells PUT endpoint to clear prior split when user switched back to Single Goal
-        finalGoalSplits = null;
+      } else if (type === 'income') {
+        finalGoalSplitStrategy = null;
+        if (currentState.editing?.goalSplits?.length) {
+          // Explicit null tells PUT endpoint to clear prior split when user switched back to Single Goal
+          finalGoalSplits = null;
+        }
       }
     } else if (type === 'transfer') {
       if (!locationId || !toLocationId) {
@@ -431,6 +495,9 @@ export function SheetsMovementModal({
           goalId: type === 'transfer' ? freeGoalId : effectiveSingleGoalId,
           ...(type === 'reserve' ? { toGoalId } : {}),
           ...(finalGoalSplits !== undefined ? { goalSplits: finalGoalSplits } : {}),
+          ...(finalGoalSplitStrategy !== undefined
+            ? { goalSplitStrategy: finalGoalSplitStrategy }
+            : {}),
           startMonth,
           ...(endMonth ? { endMonth } : {}),
         });
@@ -470,8 +537,12 @@ export function SheetsMovementModal({
             >
               {state.kind === 'movement'
                 ? state.editing
-                  ? 'Edit Movement'
-                  : 'New Movement'
+                  ? type === 'reserve'
+                    ? 'Edit Goal Move'
+                    : 'Edit Movement'
+                  : type === 'reserve'
+                    ? 'Move Between Goals'
+                    : 'New Movement'
                 : state.editing
                   ? 'Edit Monthly Recurring Rule'
                   : 'New Monthly Recurring Rule'}
@@ -514,7 +585,7 @@ export function SheetsMovementModal({
                         : 'text-slate-400 hover:text-slate-100 hover:bg-white/[0.04]'
                     }`}
                   >
-                    {MOVEMENT_TYPE_LABELS[t]}
+                    {t === 'reserve' ? 'Goal Move' : MOVEMENT_TYPE_LABELS[t]}
                   </button>
                 );
               })}
@@ -641,53 +712,63 @@ export function SheetsMovementModal({
 
           {type === 'income' && (
             <div className="space-y-3">
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label htmlFor="sheet-mov-loc" className="text-xs font-medium text-slate-300">
-                    Account
-                  </label>
-                  <select
-                    id="sheet-mov-loc"
-                    value={locationId}
-                    onChange={(e) => setLocationId(e.target.value)}
-                    className="w-full h-9 px-2.5 rounded-lg bg-[#090D16] border border-white/[0.1] text-xs text-slate-100 focus:outline-none focus:border-blue-500"
-                  >
-                    {locations.map((loc) => (
-                      <option key={loc.id} value={loc.id}>
-                        {loc.name}
-                        {loc.archived ? ' (Archived)' : ''}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              <div className="space-y-1">
+                <label htmlFor="sheet-mov-loc" className="text-xs font-medium text-slate-300">
+                  Account
+                </label>
+                <select
+                  id="sheet-mov-loc"
+                  value={locationId}
+                  onChange={(e) => setLocationId(e.target.value)}
+                  className="w-full h-9 px-2.5 rounded-lg bg-[#090D16] border border-white/[0.1] text-xs text-slate-100 focus:outline-none focus:border-blue-500"
+                >
+                  {locations.map((loc) => (
+                    <option key={loc.id} value={loc.id}>
+                      {loc.name}
+                      {loc.archived ? ' (Archived)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-                <div className="space-y-1">
-                  <label className="text-xs font-medium text-slate-300">Goal Allocation</label>
-                  <div className="grid grid-cols-2 gap-1 p-1 h-9 rounded-lg bg-[#090D16] border border-white/[0.08]">
-                    <button
-                      type="button"
-                      onClick={() => switchAllocationMode('single')}
-                      className={`px-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
-                        goalAllocationMode === 'single'
-                          ? 'bg-blue-600 text-white'
-                          : 'text-slate-400 hover:text-slate-100'
-                      }`}
-                    >
-                      Single Goal
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => switchAllocationMode('split')}
-                      className={`inline-flex items-center justify-center gap-1 px-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
-                        goalAllocationMode === 'split'
-                          ? 'bg-blue-600 text-white'
-                          : 'text-slate-400 hover:text-slate-100'
-                      }`}
-                    >
-                      <Percent size={11} />
-                      <span>Split by %</span>
-                    </button>
-                  </div>
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-slate-300">Goal Allocation</label>
+                <div className="grid grid-cols-3 gap-1 p-1 h-9 rounded-lg bg-[#090D16] border border-white/[0.08]">
+                  <button
+                    type="button"
+                    onClick={() => switchAllocationMode('single')}
+                    className={`px-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+                      goalAllocationMode === 'single'
+                        ? 'bg-blue-600 text-white'
+                        : 'text-slate-400 hover:text-slate-100'
+                    }`}
+                  >
+                    Single Goal
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchAllocationMode('even')}
+                    className={`inline-flex items-center justify-center gap-1 px-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+                      goalAllocationMode === 'even'
+                        ? 'bg-blue-600 text-white'
+                        : 'text-slate-400 hover:text-slate-100'
+                    }`}
+                  >
+                    <Equal size={11} />
+                    <span>Even (No Free)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchAllocationMode('split')}
+                    className={`inline-flex items-center justify-center gap-1 px-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+                      goalAllocationMode === 'split'
+                        ? 'bg-blue-600 text-white'
+                        : 'text-slate-400 hover:text-slate-100'
+                    }`}
+                  >
+                    <Percent size={11} />
+                    <span>Custom %</span>
+                  </button>
                 </div>
               </div>
 
@@ -710,6 +791,147 @@ export function SheetsMovementModal({
                     ))}
                   </select>
                 </div>
+              ) : goalAllocationMode === 'even' ? (
+                <div className="rounded-lg bg-[#090D16] border border-white/[0.08] p-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-slate-200">
+                      Even Split (Excludes Free &amp; 100% Goals)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleEqualSplitExclFree();
+                        setGoalAllocationMode('split');
+                      }}
+                      className="text-[11px] text-blue-400 hover:text-blue-300 font-medium"
+                    >
+                      Edit as Custom %
+                    </button>
+                  </div>
+
+                  {evenSplitResult.totalNonFreeCount === 0 ? (
+                    <p className="text-[11px] text-slate-400 py-1">
+                      No custom savings goals exist yet. All income will go to Free until you add a goal.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-white/[0.06] max-h-56 overflow-y-auto pr-1">
+                      {activeGoals
+                        .filter((g) => !g.isDefaultFree && g.id !== freeGoalId)
+                        .map((g) => {
+                          const curBal = roundEur(goalBalances[g.id] ?? g.initialBalanceEur ?? 0);
+                          const addAmt = evenSplitResult.amountsByGoal[g.id] ?? 0;
+                          const pctShare = evenSplitResult.percentagesByGoal[g.id] ?? 0;
+                          const isSkipped = evenSplitResult.skippedFullGoalIds.includes(g.id);
+                          const isCapped = evenSplitResult.cappedGoalIds.includes(g.id);
+                          const curFillPct =
+                            g.targetEur && g.targetEur > 0
+                              ? Math.min(100, Math.round((curBal / g.targetEur) * 100))
+                              : null;
+                          const nextFillPct =
+                            g.targetEur && g.targetEur > 0
+                              ? Math.min(100, Math.round(((curBal + addAmt) / g.targetEur) * 100))
+                              : null;
+
+                          return (
+                            <div
+                              key={g.id}
+                              className={`py-2 flex items-center justify-between gap-3 text-xs ${
+                                isSkipped ? 'opacity-55' : ''
+                              }`}
+                            >
+                              <div className="min-w-0 flex-1">
+                                <p className="font-medium text-slate-100 truncate">{g.name}</p>
+                                <p className="text-[11px] text-slate-400 font-mono-tabular truncate">
+                                  {g.targetEur && g.targetEur > 0
+                                    ? `${formatEur(curBal)} / ${formatEur(g.targetEur)} (${curFillPct}%${
+                                        numericAmount > 0 && addAmt > 0
+                                          ? ` → ${nextFillPct}%`
+                                          : ''
+                                      })`
+                                    : `${formatEur(curBal)} · No target`}
+                                  {isSkipped && (
+                                    <span className="font-sans ml-1.5 text-emerald-400">
+                                      · 100% full, skipped
+                                    </span>
+                                  )}
+                                  {!isSkipped && isCapped && (
+                                    <span className="font-sans ml-1.5 text-sky-400">
+                                      · Hits 100%, excess shared
+                                    </span>
+                                  )}
+                                </p>
+                              </div>
+                              <div className="text-right shrink-0 font-mono-tabular">
+                                <p
+                                  className={`font-semibold ${
+                                    addAmt > 0
+                                      ? 'text-emerald-400'
+                                      : isSkipped
+                                        ? 'text-slate-500'
+                                        : 'text-slate-300'
+                                  }`}
+                                >
+                                  {numericAmount > 0
+                                    ? addAmt > 0
+                                      ? `+${formatEur(addAmt)}`
+                                      : formatEur(0)
+                                    : '—'}
+                                </p>
+                                <p className="text-[11px] text-slate-400">{pctShare}%</p>
+                              </div>
+                            </div>
+                          );
+                        })}
+
+                      {/* Show Free clearly as excluded unless all non-Free goals are full */}
+                      {(() => {
+                        const freeGoal = goals.find((g) => g.id === freeGoalId);
+                        if (!freeGoal) return null;
+                        const overflowAmt = evenSplitResult.overflowToFreeEur;
+                        const freePct = evenSplitResult.percentagesByGoal[freeGoalId] ?? 0;
+                        return (
+                          <div className="py-2 flex items-center justify-between gap-3 text-xs">
+                            <div className="min-w-0 flex-1">
+                              <p className="font-medium text-slate-300 truncate">
+                                {freeGoal.name}{' '}
+                                <span className="text-[11px] font-normal text-slate-500">
+                                  (Excluded)
+                                </span>
+                              </p>
+                              <p className="text-[11px] text-slate-400 truncate">
+                                {overflowAmt > 0 || evenSplitResult.eligibleOpenCount === 0
+                                  ? 'All goals at 100% — receives remaining overflow'
+                                  : 'Only receives overflow if all goals reach 100%'}
+                              </p>
+                            </div>
+                            <div className="text-right shrink-0 font-mono-tabular">
+                              <p
+                                className={`font-semibold ${
+                                  overflowAmt > 0 ? 'text-amber-300' : 'text-slate-500'
+                                }`}
+                              >
+                                {numericAmount > 0
+                                  ? overflowAmt > 0
+                                    ? `+${formatEur(overflowAmt)}`
+                                    : formatEur(0)
+                                  : `${freePct}%`}
+                              </p>
+                              {numericAmount > 0 && (
+                                <p className="text-[11px] text-slate-500">{freePct}%</p>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  )}
+
+                  {state.kind === 'recurring' && (
+                    <p className="pt-2 border-t border-white/[0.06] text-[11px] text-blue-300/90">
+                      Each future month recalculates automatically using live goal balances, skipping goals that have reached 100%.
+                    </p>
+                  )}
+                </div>
               ) : (
                 <div className="rounded-lg bg-[#090D16] border border-white/[0.08] p-3 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -719,10 +941,18 @@ export function SheetsMovementModal({
                     <div className="flex items-center gap-2 text-[11px]">
                       <button
                         type="button"
+                        onClick={handleEqualSplitExclFree}
+                        className="text-emerald-400 hover:text-emerald-300 font-medium"
+                      >
+                        Even (No Free)
+                      </button>
+                      <span className="text-slate-600">·</span>
+                      <button
+                        type="button"
                         onClick={handleEqualSplit}
                         className="text-blue-400 hover:text-blue-300 font-medium"
                       >
-                        Equal Split
+                        Equal (All)
                       </button>
                       <span className="text-slate-600">·</span>
                       <button
@@ -866,45 +1096,119 @@ export function SheetsMovementModal({
             </div>
           )}
 
-          {type === 'reserve' && (
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label htmlFor="sheet-from-goal" className="text-xs font-medium text-slate-300">
-                  From Goal
-                </label>
-                <select
-                  id="sheet-from-goal"
-                  value={goalId}
-                  onChange={(e) => setGoalId(e.target.value)}
-                  className="w-full h-9 px-2.5 rounded-lg bg-[#090D16] border border-white/[0.1] text-xs text-slate-100 focus:outline-none focus:border-blue-500"
-                >
-                  {goals.map((g) => (
-                    <option key={g.id} value={g.id}>
-                      {g.name}
-                    </option>
-                  ))}
-                </select>
+          {type === 'reserve' && (() => {
+            const fromGoalObj = goals.find((g) => g.id === goalId);
+            const toGoalObj = goals.find((g) => g.id === toGoalId);
+            const fromBal = roundEur(goalBalances[goalId] ?? fromGoalObj?.initialBalanceEur ?? 0);
+            const toBal = roundEur(goalBalances[toGoalId] ?? toGoalObj?.initialBalanceEur ?? 0);
+            const nextFromBal = roundEur(fromBal - numericAmount);
+            const nextToBal = roundEur(toBal + numericAmount);
+            const exceedsSource = numericAmount > 0 && fromBal < numericAmount - 0.005;
+
+            return (
+              <div className="space-y-3">
+                <div className="grid grid-cols-[1fr_auto_1fr] items-end gap-2">
+                  <div className="space-y-1 min-w-0">
+                    <label htmlFor="sheet-from-goal" className="text-xs font-medium text-slate-300">
+                      From Goal
+                    </label>
+                    <select
+                      id="sheet-from-goal"
+                      value={goalId}
+                      onChange={(e) => setGoalId(e.target.value)}
+                      className="w-full h-9 px-2.5 rounded-lg bg-[#090D16] border border-white/[0.1] text-xs text-slate-100 focus:outline-none focus:border-blue-500"
+                    >
+                      {goals.map((g) => {
+                        const bal = roundEur(goalBalances[g.id] ?? g.initialBalanceEur ?? 0);
+                        return (
+                          <option key={g.id} value={g.id}>
+                            {g.name} ({formatEur(bal)})
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleSwapReserveGoals}
+                    title="Swap source and destination goals"
+                    aria-label="Swap source and destination goals"
+                    className="h-9 w-9 shrink-0 inline-flex items-center justify-center rounded-lg bg-[#090D16] hover:bg-white/[0.06] border border-white/[0.1] text-slate-300 hover:text-white transition-colors"
+                  >
+                    <ArrowLeftRight size={14} />
+                  </button>
+
+                  <div className="space-y-1 min-w-0">
+                    <label htmlFor="sheet-to-goal" className="text-xs font-medium text-slate-300">
+                      To Goal
+                    </label>
+                    <select
+                      id="sheet-to-goal"
+                      value={toGoalId}
+                      onChange={(e) => setToGoalId(e.target.value)}
+                      className="w-full h-9 px-2.5 rounded-lg bg-[#090D16] border border-white/[0.1] text-xs text-slate-100 focus:outline-none focus:border-blue-500"
+                    >
+                      <option value="">Select destination...</option>
+                      {goals.map((g) => {
+                        const bal = roundEur(goalBalances[g.id] ?? g.initialBalanceEur ?? 0);
+                        return (
+                          <option key={g.id} value={g.id}>
+                            {g.name} ({formatEur(bal)})
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+                </div>
+
+                {fromGoalObj && (
+                  <div className="rounded-lg bg-[#090D16] border border-white/[0.08] px-3 py-2.5 text-xs space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-slate-400">
+                        Available in <span className="text-slate-200 font-medium">{fromGoalObj.name}</span>:{' '}
+                        <span className="font-mono-tabular text-slate-100 font-semibold">
+                          {formatEur(fromBal)}
+                        </span>
+                      </span>
+                      {fromBal > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setAmountStr(fromBal.toFixed(2))}
+                          className="text-[11px] font-medium text-blue-400 hover:text-blue-300"
+                        >
+                          Move all ({formatEur(fromBal)})
+                        </button>
+                      )}
+                    </div>
+
+                    {numericAmount > 0 && toGoalObj && fromGoalObj.id !== toGoalObj.id && (
+                      <div className="pt-1.5 border-t border-white/[0.06] grid grid-cols-2 gap-2 text-[11px] font-mono-tabular">
+                        <div>
+                          <span className="font-sans text-slate-400 block">{fromGoalObj.name}</span>
+                          <span className={nextFromBal < 0 ? 'text-amber-300' : 'text-slate-200'}>
+                            {formatEur(fromBal)} → {formatEur(nextFromBal)}
+                          </span>
+                        </div>
+                        <div className="text-right">
+                          <span className="font-sans text-slate-400 block">{toGoalObj.name}</span>
+                          <span className="text-emerald-400">
+                            {formatEur(toBal)} → {formatEur(nextToBal)}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
+                    {exceedsSource && (
+                      <p className="text-[11px] text-amber-300">
+                        This moves more than {fromGoalObj.name}&apos;s current balance ({formatEur(fromBal)}).
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
-              <div className="space-y-1">
-                <label htmlFor="sheet-to-goal" className="text-xs font-medium text-slate-300">
-                  To Goal
-                </label>
-                <select
-                  id="sheet-to-goal"
-                  value={toGoalId}
-                  onChange={(e) => setToGoalId(e.target.value)}
-                  className="w-full h-9 px-2.5 rounded-lg bg-[#090D16] border border-white/[0.1] text-xs text-slate-100 focus:outline-none focus:border-blue-500"
-                >
-                  <option value="">Select destination...</option>
-                  {goals.map((g) => (
-                    <option key={g.id} value={g.id}>
-                      {g.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          )}
+            );
+          })()}
 
           {state.kind === 'recurring' && (
             <div className="grid grid-cols-2 gap-3 pt-1 border-t border-white/[0.06]">

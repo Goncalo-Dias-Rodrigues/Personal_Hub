@@ -52,6 +52,8 @@ export interface SheetMovement {
   updatedAt: string;
 }
 
+export type SheetGoalSplitStrategy = 'custom' | 'even_exclude_free';
+
 export interface SheetRecurringRule {
   id: string;
   active: boolean;
@@ -64,6 +66,7 @@ export interface SheetRecurringRule {
   goalId: string;
   toGoalId?: string;
   goalSplits?: SheetGoalSplit[];
+  goalSplitStrategy?: SheetGoalSplitStrategy;
   startMonth: string; // YYYY-MM
   endMonth?: string; // YYYY-MM
   createdAt: string;

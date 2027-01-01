@@ -16,10 +16,10 @@ export const MOVEMENT_TYPE_LABELS: Record<SheetMovementType, string> = {
 };
 
 export const MOVEMENT_TYPE_HINTS: Record<SheetMovementType, string> = {
-  income: 'Money coming in (salary, gift, refund). Adds to an account and a goal (defaults to Free).',
+  income: 'Money coming in (salary, gift, refund). Adds to an account and splits across goals or Free.',
   expense: 'Money going out. Subtracts from an account and a goal (defaults to Free).',
   transfer: 'Move money between two accounts (e.g., MB Way to Cash). Total cash stays unchanged.',
-  reserve: 'Allocate money between goals (e.g., Free to Car). Account balances stay unchanged.',
+  reserve: 'Move money from one goal to another (e.g., Free to Car or Car to Travel). Account balances stay unchanged.',
 };
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -37,42 +37,95 @@ export function roundPercentage(value: number): number {
 
 export function computeGoalSplitAmounts(
   totalEur: number,
-  rawSplits: ReadonlyArray<{ goalId: string; percentage: number }>,
+  rawSplits: ReadonlyArray<{ goalId: string; percentage: number; amountEur?: number }>,
   freeGoalId: string
 ): Array<{ goalId: string; percentage: number; amountEur: number }> {
-  const byGoal = new Map<string, number>();
+  const byGoal = new Map<string, { percentage: number; amountEur: number; hasAllExact: boolean }>();
   for (const s of rawSplits) {
     if (!s || typeof s.goalId !== 'string' || !s.goalId.trim()) continue;
+    const gid = s.goalId.trim();
     const pct = roundPercentage(Math.max(0, Math.min(100, Number(s.percentage) || 0)));
-    if (pct <= 0) continue;
-    byGoal.set(s.goalId.trim(), roundPercentage((byGoal.get(s.goalId.trim()) ?? 0) + pct));
+    const rawAmt = s.amountEur;
+    const hasExact = typeof rawAmt === 'number' && Number.isFinite(rawAmt) && rawAmt >= 0;
+    if (pct <= 0 && (!hasExact || rawAmt <= 0)) continue;
+    const prev = byGoal.get(gid);
+    if (prev) {
+      byGoal.set(gid, {
+        percentage: roundPercentage(prev.percentage + pct),
+        amountEur: roundEur(prev.amountEur + (hasExact ? rawAmt : 0)),
+        hasAllExact: prev.hasAllExact && hasExact,
+      });
+    } else {
+      byGoal.set(gid, {
+        percentage: pct,
+        amountEur: hasExact ? roundEur(rawAmt) : 0,
+        hasAllExact: hasExact,
+      });
+    }
   }
   if (byGoal.size === 0) return [];
 
   let pctSum = 0;
-  for (const pct of byGoal.values()) {
-    pctSum = roundPercentage(pctSum + pct);
+  for (const v of byGoal.values()) {
+    pctSum = roundPercentage(pctSum + v.percentage);
   }
   if (pctSum <= 0) return [];
 
+  const targetCents = Math.max(0, Math.round(roundEur(totalEur) * 100));
+
+  // If every split carries an exact amountEur that sums to totalEur (within €0.01),
+  // preserve those exact euro amounts so target-capped splits hit exactly 100% without drift.
+  const allHaveExact = Array.from(byGoal.values()).every((v) => v.hasAllExact);
+  if (allHaveExact && Math.abs(pctSum - 100) <= 0.01 && targetCents > 0) {
+    const exactSumCents = Array.from(byGoal.values()).reduce(
+      (sum, v) => sum + Math.round(roundEur(v.amountEur) * 100),
+      0
+    );
+    if (Math.abs(exactSumCents - targetCents) <= 1) {
+      const exactEntries = Array.from(byGoal.entries()).map(([goalId, v]) => ({
+        goalId,
+        percentage: v.percentage,
+        cents: Math.round(roundEur(v.amountEur) * 100),
+      }));
+      const diff = targetCents - exactSumCents;
+      if (diff !== 0 && exactEntries.length > 0) {
+        const largest = [...exactEntries].sort((a, b) => b.cents - a.cents)[0];
+        if (largest && largest.cents + diff >= 0) {
+          largest.cents += diff;
+        }
+      }
+      return exactEntries
+        .filter((e) => e.percentage > 0 || e.cents > 0)
+        .map((e) => ({
+          goalId: e.goalId,
+          percentage: e.percentage,
+          amountEur: roundEur(e.cents / 100),
+        }));
+    }
+  }
+
   if (pctSum < 99.99 && freeGoalId) {
     const rem = roundPercentage(100 - pctSum);
-    byGoal.set(freeGoalId, roundPercentage((byGoal.get(freeGoalId) ?? 0) + rem));
+    const prev = byGoal.get(freeGoalId);
+    byGoal.set(freeGoalId, {
+      percentage: roundPercentage((prev?.percentage ?? 0) + rem),
+      amountEur: 0,
+      hasAllExact: false,
+    });
     pctSum = roundPercentage(pctSum + rem);
   }
 
-  const entries = Array.from(byGoal.entries()).map(([goalId, percentage]) => ({
+  const entries = Array.from(byGoal.entries()).map(([goalId, v]) => ({
     goalId,
-    percentage,
+    percentage: v.percentage,
   }));
 
-  const totalCents = Math.max(0, Math.round(roundEur(totalEur) * 100));
-  if (totalCents === 0) {
+  if (targetCents === 0) {
     return entries.map((e) => ({ ...e, amountEur: 0 }));
   }
 
   const calcs = entries.map((entry, idx) => {
-    const exactCents = (totalCents * entry.percentage) / pctSum;
+    const exactCents = (targetCents * entry.percentage) / pctSum;
     const baseCents = Math.floor(exactCents);
     return {
       idx,
@@ -84,7 +137,7 @@ export function computeGoalSplitAmounts(
   });
 
   let allocatedCents = calcs.reduce((sum, c) => sum + c.baseCents, 0);
-  const leftover = totalCents - allocatedCents;
+  const leftover = targetCents - allocatedCents;
 
   if (leftover > 0) {
     const ranked = [...calcs].sort(
@@ -112,6 +165,256 @@ export function computeGoalSplitAmounts(
     percentage: c.percentage,
     amountEur: roundEur(c.baseCents / 100),
   }));
+}
+
+export interface EvenGoalSplitResult {
+  splits: SheetGoalSplit[];
+  amountsByGoal: Record<string, number>;
+  percentagesByGoal: Record<string, number>;
+  skippedFullGoalIds: string[];
+  cappedGoalIds: string[];
+  overflowToFreeEur: number;
+  eligibleOpenCount: number;
+  totalNonFreeCount: number;
+}
+
+/**
+ * Splits an income amount evenly across all active non-Free goals.
+ * Goals already at or above 100% of their target are skipped (0%).
+ * Goals that would exceed 100% receive only their exact remaining room,
+ * and the excess overflows evenly to the remaining open goals.
+ * If all non-Free goals are full, any remaining overflow goes to Free.
+ */
+export function computeEvenGoalSplitExcludingFree(
+  totalEur: number,
+  goals: ReadonlyArray<SheetSavingsGoal>,
+  goalBalances: Readonly<Record<string, number>>,
+  freeGoalId: string
+): EvenGoalSplitResult {
+  const nonFreeGoals = [...goals]
+    .filter((g) => !g.archived && !g.isDefaultFree && g.id !== freeGoalId)
+    .sort((a, b) => a.order - b.order);
+
+  const amountsByGoal: Record<string, number> = {};
+  const percentagesByGoal: Record<string, number> = {};
+  const skippedFullGoalIds: string[] = [];
+  const cappedGoalIds: string[] = [];
+
+  for (const g of goals) {
+    amountsByGoal[g.id] = 0;
+    percentagesByGoal[g.id] = 0;
+  }
+
+  const totalCents = Math.max(0, Math.round(roundEur(totalEur) * 100));
+
+  interface PoolItem {
+    goalId: string;
+    roomCents: number; // Infinity when goal has no target
+    allocatedCents: number;
+    orderIdx: number;
+  }
+
+  const openPool: PoolItem[] = [];
+  nonFreeGoals.forEach((g, idx) => {
+    const currentBal = roundEur(goalBalances[g.id] ?? g.initialBalanceEur ?? 0);
+    if (g.targetEur !== null && g.targetEur > 0) {
+      const targetCents = Math.round(roundEur(g.targetEur) * 100);
+      const currentCents = Math.round(currentBal * 100);
+      const roomCents = Math.max(0, targetCents - currentCents);
+      if (roomCents <= 0) {
+        skippedFullGoalIds.push(g.id);
+      } else {
+        openPool.push({ goalId: g.id, roomCents, allocatedCents: 0, orderIdx: idx });
+      }
+    } else {
+      openPool.push({ goalId: g.id, roomCents: Number.POSITIVE_INFINITY, allocatedCents: 0, orderIdx: idx });
+    }
+  });
+
+  const eligibleOpenCount = openPool.length;
+  const totalNonFreeCount = nonFreeGoals.length;
+
+  // No amount entered yet: compute pure even percentages across open non-Free goals
+  if (totalCents === 0) {
+    if (openPool.length === 0) {
+      if (freeGoalId) {
+        percentagesByGoal[freeGoalId] = 100;
+      }
+      return {
+        splits: freeGoalId ? [{ goalId: freeGoalId, percentage: 100, amountEur: 0 }] : [],
+        amountsByGoal,
+        percentagesByGoal,
+        skippedFullGoalIds,
+        cappedGoalIds,
+        overflowToFreeEur: 0,
+        eligibleOpenCount,
+        totalNonFreeCount,
+      };
+    }
+
+    const count = openPool.length;
+    const baseBps = Math.floor(10000 / count);
+    let remBps = 10000 - baseBps * count;
+    const splits: SheetGoalSplit[] = [];
+    for (const item of openPool) {
+      const bps = baseBps + (remBps > 0 ? 1 : 0);
+      if (remBps > 0) remBps -= 1;
+      const pct = roundPercentage(bps / 100);
+      percentagesByGoal[item.goalId] = pct;
+      splits.push({ goalId: item.goalId, percentage: pct, amountEur: 0 });
+    }
+
+    return {
+      splits,
+      amountsByGoal,
+      percentagesByGoal,
+      skippedFullGoalIds,
+      cappedGoalIds,
+      overflowToFreeEur: 0,
+      eligibleOpenCount,
+      totalNonFreeCount,
+    };
+  }
+
+  // Iterative integer-cent water-filling across open non-Free goals
+  let remainingCents = totalCents;
+  let active = [...openPool];
+  const cappedSet = new Set<string>();
+
+  while (active.length > 0 && remainingCents > 0) {
+    const base = Math.floor(remainingCents / active.length);
+    const cappedNow = active.filter(
+      (item) => Number.isFinite(item.roomCents) && item.roomCents <= base
+    );
+    if (cappedNow.length > 0) {
+      for (const item of cappedNow) {
+        item.allocatedCents += item.roomCents;
+        remainingCents -= item.roomCents;
+        item.roomCents = 0;
+        cappedSet.add(item.goalId);
+      }
+      active = active.filter((item) => item.roomCents > 0);
+      continue;
+    }
+
+    // All remaining active goals can accept at least `base` cents
+    for (const item of active) {
+      item.allocatedCents += base;
+      if (Number.isFinite(item.roomCents)) {
+        item.roomCents -= base;
+      }
+    }
+    remainingCents -= base * active.length;
+
+    // Distribute leftover cents (0 .. active.length - 1) to goals that still have room
+    for (const item of active) {
+      if (remainingCents <= 0) break;
+      if (item.roomCents > 0) {
+        item.allocatedCents += 1;
+        if (Number.isFinite(item.roomCents)) {
+          item.roomCents -= 1;
+        }
+        remainingCents -= 1;
+        if (Number.isFinite(item.roomCents) && item.roomCents === 0) {
+          cappedSet.add(item.goalId);
+        }
+      }
+    }
+    break;
+  }
+
+  for (const item of openPool) {
+    if (cappedSet.has(item.goalId)) {
+      cappedGoalIds.push(item.goalId);
+    }
+    amountsByGoal[item.goalId] = roundEur(item.allocatedCents / 100);
+  }
+
+  const overflowCents = remainingCents;
+  const overflowToFreeEur = roundEur(overflowCents / 100);
+  if (overflowCents > 0 && freeGoalId) {
+    amountsByGoal[freeGoalId] = overflowToFreeEur;
+  }
+
+  // Convert exact cent allocations into basis-point percentages summing strictly to 100.00%
+  const rawEntries: Array<{ goalId: string; cents: number; idx: number }> = [];
+  let idxCounter = 0;
+  for (const item of openPool) {
+    if (item.allocatedCents > 0) {
+      rawEntries.push({ goalId: item.goalId, cents: item.allocatedCents, idx: idxCounter++ });
+    }
+  }
+  if (overflowCents > 0 && freeGoalId) {
+    rawEntries.push({ goalId: freeGoalId, cents: overflowCents, idx: idxCounter++ });
+  }
+
+  const pctCalcs = rawEntries.map((entry) => {
+    const exactBps = (entry.cents * 10000) / totalCents;
+    const baseBps = Math.floor(exactBps);
+    return {
+      ...entry,
+      bps: baseBps,
+      frac: exactBps - baseBps,
+    };
+  });
+  const allocatedBps = pctCalcs.reduce((sum, c) => sum + c.bps, 0);
+  const leftoverBps = 10000 - allocatedBps;
+  if (leftoverBps > 0) {
+    const ranked = [...pctCalcs].sort(
+      (a, b) => b.frac - a.frac || b.cents - a.cents || a.idx - b.idx
+    );
+    for (let i = 0; i < leftoverBps && i < ranked.length; i++) {
+      ranked[i].bps += 1;
+    }
+  } else if (leftoverBps < 0) {
+    const ranked = [...pctCalcs].sort(
+      (a, b) => a.frac - b.frac || b.bps - a.bps || a.idx - b.idx
+    );
+    let toRemove = -leftoverBps;
+    for (let i = 0; i < ranked.length && toRemove > 0; i++) {
+      if (ranked[i].bps > 0) {
+        ranked[i].bps -= 1;
+        toRemove -= 1;
+      }
+    }
+  }
+
+  const splits: SheetGoalSplit[] = pctCalcs.map((c) => {
+    const pct = roundPercentage(c.bps / 100);
+    const amt = roundEur(c.cents / 100);
+    percentagesByGoal[c.goalId] = pct;
+    return { goalId: c.goalId, percentage: pct, amountEur: amt };
+  });
+
+  return {
+    splits,
+    amountsByGoal,
+    percentagesByGoal,
+    skippedFullGoalIds,
+    cappedGoalIds,
+    overflowToFreeEur,
+    eligibleOpenCount,
+    totalNonFreeCount,
+  };
+}
+
+/**
+ * Returns live goal balances ignoring a single movement ID (useful when editing
+ * an existing income or goal-to-goal move so its own prior effect isn't double-counted).
+ */
+export function computeGoalBalancesExcludingMovement(
+  store: SheetsStore,
+  excludeMovementId?: string | null,
+  referenceMonthInput?: string
+): Record<string, number> {
+  if (!excludeMovementId) {
+    return computeSheetsDerivedState(store, referenceMonthInput).currentGoalBalances;
+  }
+  const filtered: SheetsStore = {
+    ...store,
+    movements: store.movements.filter((m) => m.id !== excludeMovementId),
+  };
+  return computeSheetsDerivedState(filtered, referenceMonthInput).currentGoalBalances;
 }
 
 export function formatEur(value: number): string {
@@ -324,9 +627,13 @@ export function findMissingRecurringOccurrences(
     }
   }
 
-  const nowIso = new Date().toISOString();
-  const generated: SheetMovement[] = [];
+  interface PendingCandidate {
+    rule: SheetRecurringRule;
+    ym: string;
+    date: string;
+  }
 
+  const candidates: PendingCandidate[] = [];
   for (const rule of store.recurringRules) {
     if (!rule.active) continue;
     const ruleStart = normalizeMonthKey(rule.startMonth) ?? store.configuration.startMonth;
@@ -336,31 +643,115 @@ export function findMissingRecurringOccurrences(
     if (compareMonths(effectiveEnd, ruleStart) < 0) continue;
 
     const span = enumerateMonths(ruleStart, effectiveEnd);
-    const computedSplits: SheetGoalSplit[] | undefined =
-      rule.type === 'income' && Array.isArray(rule.goalSplits) && rule.goalSplits.length > 0
-        ? computeGoalSplitAmounts(rule.amountEur, rule.goalSplits, freeGoalId)
-        : undefined;
-
     for (const ym of span) {
       const key = `${rule.id}::${ym}`;
       if (existingKeys.has(key) || dismissed.has(key)) continue;
-      generated.push({
-        id: `mov-rec-${rule.id}-${ym}`,
+      candidates.push({
+        rule,
+        ym,
         date: clampDayForMonth(ym, rule.dayOfMonth),
-        type: rule.type,
-        description: rule.description,
-        amountEur: roundEur(rule.amountEur),
-        locationId: rule.locationId,
-        ...(rule.toLocationId ? { toLocationId: rule.toLocationId } : {}),
-        goalId: rule.goalId,
-        ...(rule.toGoalId ? { toGoalId: rule.toGoalId } : {}),
-        ...(computedSplits && computedSplits.length > 0 ? { goalSplits: computedSplits } : {}),
-        recurringRuleId: rule.id,
-        recurringMonth: ym,
-        createdAt: nowIso,
-        updatedAt: nowIso,
       });
     }
+  }
+
+  if (candidates.length === 0) return [];
+
+  // Process chronologically so smart even-split recurring rules see updated goal progress
+  candidates.sort((a, b) => a.date.localeCompare(b.date) || a.rule.id.localeCompare(b.rule.id));
+
+  const needsLiveBalances = candidates.some(
+    (c) => c.rule.type === 'income' && c.rule.goalSplitStrategy === 'even_exclude_free'
+  );
+  const runningBalances: Record<string, number> = {};
+  if (needsLiveBalances) {
+    for (const g of store.goals) {
+      runningBalances[g.id] = roundEur(g.initialBalanceEur);
+    }
+    for (const m of store.movements) {
+      if (!DATE_RE.test(m.date) || !Number.isFinite(m.amountEur) || m.amountEur <= 0) continue;
+      const amt = roundEur(m.amountEur);
+      if (m.type === 'income') {
+        if (Array.isArray(m.goalSplits) && m.goalSplits.length > 0) {
+          const splits = computeGoalSplitAmounts(amt, m.goalSplits, freeGoalId);
+          for (const s of splits) {
+            runningBalances[s.goalId] = roundEur((runningBalances[s.goalId] ?? 0) + s.amountEur);
+          }
+        } else {
+          const gId = m.goalId || freeGoalId;
+          runningBalances[gId] = roundEur((runningBalances[gId] ?? 0) + amt);
+        }
+      } else if (m.type === 'expense') {
+        const gId = m.goalId || freeGoalId;
+        runningBalances[gId] = roundEur((runningBalances[gId] ?? 0) - amt);
+      } else if (m.type === 'reserve') {
+        const fromG = m.goalId || freeGoalId;
+        const toG = m.toGoalId;
+        if (fromG && toG) {
+          runningBalances[fromG] = roundEur((runningBalances[fromG] ?? 0) - amt);
+          runningBalances[toG] = roundEur((runningBalances[toG] ?? 0) + amt);
+        }
+      }
+    }
+  }
+
+  const nowIso = new Date().toISOString();
+  const generated: SheetMovement[] = [];
+
+  for (const { rule, ym, date } of candidates) {
+    let computedSplits: SheetGoalSplit[] | undefined;
+    let effectiveGoalId = rule.goalId;
+    const amt = roundEur(rule.amountEur);
+
+    if (rule.type === 'income' && rule.goalSplitStrategy === 'even_exclude_free') {
+      const even = computeEvenGoalSplitExcludingFree(amt, store.goals, runningBalances, freeGoalId);
+      computedSplits = even.splits;
+      const primary = [...even.splits].sort((a, b) => b.percentage - a.percentage)[0];
+      if (primary) {
+        effectiveGoalId = primary.goalId;
+      }
+    } else if (rule.type === 'income' && Array.isArray(rule.goalSplits) && rule.goalSplits.length > 0) {
+      computedSplits = computeGoalSplitAmounts(amt, rule.goalSplits, freeGoalId);
+    }
+
+    if (needsLiveBalances) {
+      if (rule.type === 'income') {
+        if (computedSplits && computedSplits.length > 0) {
+          for (const s of computedSplits) {
+            runningBalances[s.goalId] = roundEur((runningBalances[s.goalId] ?? 0) + (s.amountEur ?? 0));
+          }
+        } else {
+          const gId = effectiveGoalId || freeGoalId;
+          runningBalances[gId] = roundEur((runningBalances[gId] ?? 0) + amt);
+        }
+      } else if (rule.type === 'expense') {
+        const gId = effectiveGoalId || freeGoalId;
+        runningBalances[gId] = roundEur((runningBalances[gId] ?? 0) - amt);
+      } else if (rule.type === 'reserve') {
+        const fromG = effectiveGoalId || freeGoalId;
+        const toG = rule.toGoalId;
+        if (fromG && toG) {
+          runningBalances[fromG] = roundEur((runningBalances[fromG] ?? 0) - amt);
+          runningBalances[toG] = roundEur((runningBalances[toG] ?? 0) + amt);
+        }
+      }
+    }
+
+    generated.push({
+      id: `mov-rec-${rule.id}-${ym}`,
+      date,
+      type: rule.type,
+      description: rule.description,
+      amountEur: amt,
+      locationId: rule.locationId,
+      ...(rule.toLocationId ? { toLocationId: rule.toLocationId } : {}),
+      goalId: effectiveGoalId,
+      ...(rule.toGoalId ? { toGoalId: rule.toGoalId } : {}),
+      ...(computedSplits && computedSplits.length > 0 ? { goalSplits: computedSplits } : {}),
+      recurringRuleId: rule.id,
+      recurringMonth: ym,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
   }
 
   return generated;

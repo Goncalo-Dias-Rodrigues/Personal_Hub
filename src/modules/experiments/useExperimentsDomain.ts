@@ -11,6 +11,7 @@ import type {
   KairosEnergyMode,
   PactCheckInStatus,
   PactFrequency,
+  PactFrequencyRule,
   PactStatus,
   PlusMinusNextEntry,
   ResistanceCheckIn,
@@ -22,6 +23,8 @@ export interface PactDraftInput {
   durationLabel: string;
   targetDays: number;
   frequency: PactFrequency;
+  frequencyRule?: PactFrequencyRule | '';
+  frequencyCount?: number | null;
   kairosMode: KairosEnergyMode;
   hypothesis?: string;
   purposefulWhy?: string;

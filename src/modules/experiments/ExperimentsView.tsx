@@ -15,7 +15,7 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useCalendar } from '../../context/CalendarContext.tsx';
 import type {
@@ -53,6 +53,42 @@ const PACT_FREQUENCY_LABELS: Record<ExperimentPact['frequency'], string> = {
   quarterly: 'quarterly',
   yearly: 'yearly',
 };
+
+function formatPactCadence(pact: ExperimentPact): string {
+  if (
+    pact.frequencyRule &&
+    pact.frequencyCount &&
+    (pact.frequency === 'weekly' || pact.frequency === 'monthly')
+  ) {
+    const unit = pact.frequency === 'weekly' ? 'week' : 'month';
+    const ruleText = pact.frequencyRule === 'at-least' ? 'at least' : 'at most';
+    return `${ruleText} ${pact.frequencyCount}×/${unit}`;
+  }
+  return PACT_FREQUENCY_LABELS[pact.frequency] ?? pact.frequency;
+}
+
+function getCurrentPeriodDoneCount(pact: ExperimentPact, todayKey: string): number {
+  if (pact.frequency === 'monthly') {
+    const monthPrefix = todayKey.slice(0, 7);
+    return pact.checkIns.filter(
+      (c) => c.status === 'done' && c.date.startsWith(monthPrefix)
+    ).length;
+  }
+  // ISO Mon–Sun week
+  const dt = new Date(`${todayKey}T00:00:00Z`);
+  if (Number.isNaN(dt.getTime())) return 0;
+  const day = dt.getUTCDay();
+  const diffToMonday = day === 0 ? -6 : 1 - day;
+  const start = new Date(dt.getTime());
+  start.setUTCDate(start.getUTCDate() + diffToMonday);
+  const end = new Date(start.getTime());
+  end.setUTCDate(end.getUTCDate() + 6);
+  const startKey = start.toISOString().slice(0, 10);
+  const endKey = end.toISOString().slice(0, 10);
+  return pact.checkIns.filter(
+    (c) => c.status === 'done' && c.date >= startKey && c.date <= endKey
+  ).length;
+}
 
 const SCRIPT_META: {
   id: CognitiveScriptType;
@@ -118,7 +154,7 @@ function buildExperimentMarkdown(input: {
     lines.push(`> "${input.pact.statement}"`);
     lines.push('');
     lines.push(`- **Status:** ${input.pact.status}`);
-    lines.push(`- **Cadence:** ${input.pact.frequency} · **Kairos mode:** ${input.pact.kairosMode}`);
+    lines.push(`- **Cadence:** ${formatPactCadence(input.pact)} · **Kairos mode:** ${input.pact.kairosMode}`);
     lines.push(`- **Check-ins:** ${doneCount} done · ${skipCount} neutral skips (Target: ${input.pact.targetDays})`);
     if (input.pact.purposefulWhy) {
       lines.push(`- **Purposeful Why:** ${input.pact.purposefulWhy}`);
@@ -251,8 +287,10 @@ export function ExperimentsView({
   const [exportReviewId, setExportReviewId] = useState('');
   const [copiedNotice, setCopiedNotice] = useState(false);
 
+  const prevCreatePactSignalRef = useRef(createPactSignal);
   useEffect(() => {
-    if (createPactSignal > 0) {
+    if (createPactSignal > prevCreatePactSignalRef.current) {
+      prevCreatePactSignalRef.current = createPactSignal;
       setPactModal({ mode: 'create' });
     }
   }, [createPactSignal]);
@@ -511,7 +549,7 @@ export function ExperimentsView({
           className="mb-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white transition-colors"
         >
           <Plus size={14} />
-          <span>Design Pact</span>
+          <span>New Experiment</span>
         </button>
       </div>
 
@@ -555,7 +593,7 @@ export function ExperimentsView({
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white"
               >
                 <Plus size={14} />
-                <span>Create First Pact</span>
+                <span>New Experiment</span>
               </button>
             </div>
           ) : (
@@ -570,6 +608,31 @@ export function ExperimentsView({
                   100,
                   Math.round((pact.checkIns.length / Math.max(1, pact.targetDays)) * 100)
                 );
+
+                const hasPeriodRule =
+                  Boolean(pact.frequencyRule && pact.frequencyCount) &&
+                  (pact.frequency === 'weekly' || pact.frequency === 'monthly');
+                const periodLabel = pact.frequency === 'monthly' ? 'This month' : 'This week';
+                const periodDone = hasPeriodRule
+                  ? getCurrentPeriodDoneCount(pact, todayKey)
+                  : 0;
+                const periodTarget = pact.frequencyCount ?? 1;
+                const isOverLimit =
+                  hasPeriodRule &&
+                  pact.frequencyRule === 'at-most' &&
+                  periodDone > periodTarget;
+                const isAtLimit =
+                  hasPeriodRule &&
+                  pact.frequencyRule === 'at-most' &&
+                  periodDone === periodTarget;
+                const isPeriodMet =
+                  hasPeriodRule &&
+                  pact.frequencyRule === 'at-least' &&
+                  periodDone >= periodTarget;
+                const barPct =
+                  pact.frequencyRule === 'at-most'
+                    ? Math.min(100, Math.round((doneCount / Math.max(1, pact.targetDays)) * 100))
+                    : pct;
 
                 return (
                   <article
@@ -590,7 +653,7 @@ export function ExperimentsView({
                               {pact.status.toUpperCase()}
                             </span>
                             <span>·</span>
-                            <span>{PACT_FREQUENCY_LABELS[pact.frequency] ?? pact.frequency}</span>
+                            <span>{formatPactCadence(pact)}</span>
                             <span>·</span>
                             <span className="text-amber-300/90">
                               Kairos: {pact.kairosMode}
@@ -649,20 +712,52 @@ export function ExperimentsView({
 
                       {/* Progress Bar */}
                       <div className="space-y-1.5">
-                        <div className="flex items-center justify-between font-mono-tabular text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-xs">
                           <span className="text-slate-300">
                             {doneCount} done · {skipCount} skipped-data
                           </span>
                           <span className="text-slate-400">
-                            {pact.checkIns.length}/{pact.targetDays} ({pct}%)
+                            {pact.frequencyRule === 'at-most'
+                              ? `${doneCount}/${pact.targetDays} max`
+                              : `${pact.checkIns.length}/${pact.targetDays} (${pct}%)`}
                           </span>
                         </div>
                         <div className="h-1.5 rounded-full bg-[#192338] overflow-hidden">
                           <div
-                            className="h-full bg-emerald-400 transition-all"
-                            style={{ width: `${pct}%` }}
+                            className={`h-full transition-all ${
+                              isOverLimit
+                                ? 'bg-rose-400'
+                                : isAtLimit
+                                  ? 'bg-amber-400'
+                                  : 'bg-emerald-400'
+                            }`}
+                            style={{ width: `${barPct}%` }}
                           />
                         </div>
+                        {hasPeriodRule && (
+                          <p
+                            className={`font-mono-tabular text-[11px] ${
+                              isOverLimit
+                                ? 'text-rose-300'
+                                : isAtLimit
+                                  ? 'text-amber-300'
+                                  : isPeriodMet
+                                    ? 'text-emerald-300'
+                                    : 'text-slate-400'
+                            }`}
+                          >
+                            {periodLabel}: {periodDone}/{periodTarget}{' '}
+                            {pact.frequencyRule === 'at-most'
+                              ? isOverLimit
+                                ? '· over limit'
+                                : isAtLimit
+                                  ? '· at limit'
+                                  : `· ${periodTarget - periodDone} remaining`
+                              : isPeriodMet
+                                ? '· target met'
+                                : `· ${periodTarget - periodDone} left`}
+                          </p>
+                        )}
                       </div>
                     </div>
 

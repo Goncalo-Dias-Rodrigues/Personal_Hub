@@ -44,7 +44,7 @@ function parseGoalSplitsInput(
     throw new Error('Goal splits must be a list of goals and percentages');
   }
   const goalIds = new Set(goals.map((g) => g.id));
-  const merged = new Map<string, number>();
+  const merged = new Map<string, { percentage: number; amountEur: number; hasAllExact: boolean }>();
   for (const item of rawSplits) {
     if (!item || typeof item !== 'object') continue;
     const rec = item as Record<string, unknown>;
@@ -54,13 +54,32 @@ function parseGoalSplitsInput(
       throw new Error('Selected goal in percentage split no longer exists');
     }
     const pct = roundPercentage(Math.max(0, Number(rec.percentage) || 0));
-    if (pct <= 0) continue;
-    merged.set(gid, roundPercentage((merged.get(gid) ?? 0) + pct));
+    const rawAmt = Number(rec.amountEur);
+    const hasExact =
+      rec.amountEur !== undefined &&
+      rec.amountEur !== null &&
+      Number.isFinite(rawAmt) &&
+      rawAmt >= 0;
+    if (pct <= 0 && (!hasExact || rawAmt <= 0)) continue;
+    const prev = merged.get(gid);
+    if (prev) {
+      merged.set(gid, {
+        percentage: roundPercentage(prev.percentage + pct),
+        amountEur: roundEur(prev.amountEur + (hasExact ? rawAmt : 0)),
+        hasAllExact: prev.hasAllExact && hasExact,
+      });
+    } else {
+      merged.set(gid, {
+        percentage: pct,
+        amountEur: hasExact ? roundEur(rawAmt) : 0,
+        hasAllExact: hasExact,
+      });
+    }
   }
   if (merged.size === 0) return undefined;
   let totalPct = 0;
-  for (const pct of merged.values()) {
-    totalPct = roundPercentage(totalPct + pct);
+  for (const v of merged.values()) {
+    totalPct = roundPercentage(totalPct + v.percentage);
   }
   if (totalPct > 100.01) {
     throw new Error('Goal split percentages cannot exceed 100%');
@@ -68,9 +87,10 @@ function parseGoalSplitsInput(
   if (totalPct < 99.99) {
     throw new Error('Goal split percentages must total 100%');
   }
-  const entries = Array.from(merged.entries()).map(([goalId, percentage]) => ({
+  const entries = Array.from(merged.entries()).map(([goalId, v]) => ({
     goalId,
-    percentage,
+    percentage: v.percentage,
+    ...(v.hasAllExact ? { amountEur: v.amountEur } : {}),
   }));
   return computeGoalSplitAmounts(totalEur, entries, freeGoalId);
 }
@@ -526,8 +546,12 @@ export function createSheetsRouter(sheetsStore: LocalSheetsStore): Router {
       const updated = await sheetsStore.mutate((current) => {
         const now = new Date().toISOString();
         const freeGoalId = current.goals.find((g) => g.isDefaultFree)?.id ?? current.goals[0].id;
+        const goalSplitStrategy =
+          type === 'income' && body.goalSplitStrategy === 'even_exclude_free'
+            ? ('even_exclude_free' as const)
+            : undefined;
         const goalSplits =
-          type === 'income'
+          type === 'income' && !goalSplitStrategy
             ? parseGoalSplitsInput(body.goalSplits, amountEur, current.goals, freeGoalId)
             : undefined;
         const primarySplitGoalId =
@@ -550,6 +574,7 @@ export function createSheetsRouter(sheetsStore: LocalSheetsStore): Router {
             ? { toGoalId: sanitizeText(body.toGoalId, 80) }
             : {}),
           ...(goalSplits ? { goalSplits } : {}),
+          ...(goalSplitStrategy ? { goalSplitStrategy } : {}),
           startMonth,
           ...(endMonth ? { endMonth } : {}),
           createdAt: now,
@@ -589,17 +614,36 @@ export function createSheetsRouter(sheetsStore: LocalSheetsStore): Router {
           body.amountEur !== undefined && Number.isFinite(Number(body.amountEur)) && Number(body.amountEur) > 0
             ? roundEur(Math.abs(Number(body.amountEur)))
             : prev.amountEur;
+        let nextGoalSplitStrategy: SheetRecurringRule['goalSplitStrategy'];
         let nextRuleSplits: SheetGoalSplit[] | undefined;
         if (nextType === 'income') {
-          if (body.goalSplits !== undefined) {
-            nextRuleSplits = parseGoalSplitsInput(
-              body.goalSplits,
-              nextAmountEur,
-              current.goals,
-              freeGoalId
-            );
-          } else if (prev.goalSplits && prev.goalSplits.length > 0) {
-            nextRuleSplits = computeGoalSplitAmounts(nextAmountEur, prev.goalSplits, freeGoalId);
+          if (body.goalSplitStrategy === 'even_exclude_free') {
+            nextGoalSplitStrategy = 'even_exclude_free';
+            nextRuleSplits = undefined;
+          } else if (body.goalSplitStrategy === null || body.goalSplitStrategy === 'custom') {
+            nextGoalSplitStrategy = undefined;
+            if (body.goalSplits !== undefined) {
+              nextRuleSplits = parseGoalSplitsInput(
+                body.goalSplits,
+                nextAmountEur,
+                current.goals,
+                freeGoalId
+              );
+            }
+          } else {
+            nextGoalSplitStrategy = prev.goalSplitStrategy;
+            if (nextGoalSplitStrategy === 'even_exclude_free') {
+              nextRuleSplits = undefined;
+            } else if (body.goalSplits !== undefined) {
+              nextRuleSplits = parseGoalSplitsInput(
+                body.goalSplits,
+                nextAmountEur,
+                current.goals,
+                freeGoalId
+              );
+            } else if (prev.goalSplits && prev.goalSplits.length > 0) {
+              nextRuleSplits = computeGoalSplitAmounts(nextAmountEur, prev.goalSplits, freeGoalId);
+            }
           }
         }
         const primarySplitGoalId =
@@ -642,6 +686,7 @@ export function createSheetsRouter(sheetsStore: LocalSheetsStore): Router {
                 : prev.toGoalId
               : undefined,
           goalSplits: nextRuleSplits,
+          goalSplitStrategy: nextGoalSplitStrategy,
           startMonth:
             body.startMonth !== undefined
               ? normalizeMonthKey(String(body.startMonth)) ?? prev.startMonth
@@ -656,6 +701,9 @@ export function createSheetsRouter(sheetsStore: LocalSheetsStore): Router {
         };
         if (!next.goalSplits) {
           delete next.goalSplits;
+        }
+        if (!next.goalSplitStrategy) {
+          delete next.goalSplitStrategy;
         }
         const recurringRules = [...current.recurringRules];
         recurringRules[idx] = next;
